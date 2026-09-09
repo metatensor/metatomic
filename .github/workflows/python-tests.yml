@@ -21,23 +21,28 @@ jobs:
             python-version: "3.11"
             torch-version: "2.3"
             numpy-version-pin: "<2.0"
-          - os: ubuntu-24.04
-            python-version: "3.11"
-            torch-version: "2.15"
+            # nvalchemi-toolkit-ops requires torch >= 2.8, so we skip it here
+            run-docs-tests: false
           - os: ubuntu-24.04
             # TorchScript is no longer supported in Python 3.14
             # so we keep a test with 3.13 to make sure this doesn't break
             python-version: "3.13"
             torch-version: "2.15"
+            run-docs-tests: true
           - os: ubuntu-24.04
             python-version: "3.15"
             torch-version: "2.15"
+            # nvalchemi-toolkit-ops and h5py (dependencies of torch-sim-atomistic)
+            # are not yet compatible with Python 3.15
+            run-docs-tests: false
           - os: macos-15
             python-version: "3.15"
             torch-version: "2.15"
+            run-docs-tests: false
           - os: windows-2022
             python-version: "3.15"
             torch-version: "2.15"
+            run-docs-tests: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,7 +81,14 @@ jobs:
           python -m pip install tox coverage
 
       - name: run tests
-        run: tox -e lint,torch-tests,docs-tests
+        run: tox -e lint,torch-tests
+        env:
+          PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+          METATOMIC_TESTS_TORCH_VERSION: ${{ matrix.torch-version }}
+
+      - name: run docs tests
+        if: matrix.run-docs-tests
+        run: tox -e docs-tests
         env:
           PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
           METATOMIC_TESTS_TORCH_VERSION: ${{ matrix.torch-version }}

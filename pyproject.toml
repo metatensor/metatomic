@@ -75,6 +75,8 @@ filterwarnings = [
     # Warnings from warp (dependency of nvalchemi)
     "ignore:.*Structure will use memory layout compatible with MSVC:DeprecationWarning",
     "ignore:warp.config.quiet is deprecated:DeprecationWarning",
+    # Warning in old version of torchsim
+    "ignore:`vesin.torch` is deprecated and will be removed in a future release:DeprecationWarning"
 ]
 
 ### ======================================================================== ###
