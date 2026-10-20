@@ -122,9 +122,7 @@ def create_version_number(version):
 
 if __name__ == "__main__":
     install_requires = [
-        # No dependency on ASE itself until this package is no longer a direct
-        # dependency of metatomic-torch
-        # "ase >=3.22.0",
+        "ase >=3.28.0",
         "vesin >=0.6.0,<0.7",
     ]
 
