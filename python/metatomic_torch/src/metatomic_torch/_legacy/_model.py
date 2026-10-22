@@ -5,7 +5,7 @@ import os
 import platform
 import warnings
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Union, get_args, get_origin, get_type_hints
 
 import torch
 from metatensor_torch import Labels, TensorBlock, TensorMap, dtype_name
@@ -894,6 +894,14 @@ def _check_annotation_torchscript(module: torch.jit.RecursiveScriptModule):
         )
 
 
+def _annotation_is_list(annotation, value_type) -> bool:
+    return get_origin(annotation) is list and get_args(annotation) == (value_type,)
+
+
+def _annotation_is_dict(annotation, types) -> bool:
+    return get_origin(annotation) is dict and get_args(annotation) == types
+
+
 def _check_annotation_python(module: torch.nn.Module):
     # check annotations on forward
     annotations = module.forward.__annotations__
@@ -914,13 +922,16 @@ def _check_annotation_python(module: torch.nn.Module):
             f"expected signature is {EXPECTED_SIGNATURE}, got `{actual_signature}`"
         )
 
-    if annotations["systems"] != List[System]:
+    # Resolve explicit forward references and postponed (string) annotations.
+    annotations = get_type_hints(module.forward)
+
+    if not _annotation_is_list(annotations["systems"], System):
         raise TypeError(
             "`systems` argument must be a list of metatomic `System`, "
             f"not `{_format_annotation(annotations['systems'])}`"
         )
 
-    if annotations["outputs"] != Dict[str, ModelOutput]:
+    if not _annotation_is_dict(annotations["outputs"], (str, ModelOutput)):
         raise TypeError(
             "`outputs` argument must be `Dict[str, ModelOutput]`, "
             f"not `{_format_annotation(annotations['outputs'])}`"
@@ -932,7 +943,7 @@ def _check_annotation_python(module: torch.nn.Module):
             f"not `{_format_annotation(annotations['selected_atoms'])}`"
         )
 
-    if annotations["return"] != Dict[str, TensorMap]:
+    if not _annotation_is_dict(annotations["return"], (str, TensorMap)):
         raise TypeError(
             "`forward()` must return a `Dict[str, TensorMap]`, "
             f"not `{_format_annotation(annotations['return'])}`"
