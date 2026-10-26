@@ -710,7 +710,7 @@ def test_dftd3_metadata():
     )
     # d3 parameters are custom, not from simple-dftd3, so the implementation reference
     # is not added
-    assert "implementation" not in metadata.references
+    assert len(metadata.references["implementation"]) == 0
 
 
 def test_dftd3_selected_atoms(argon, model):
