@@ -18,7 +18,12 @@ from ._base import BaseModel
 
 # Standard quantities for which gradients can be computed with autograd. These are the
 # only standard quantities that can contain gradients.
-_AUTOGRAD_STANDARD_QUANTITIES = ("energy", "energy_ensemble", "energy_uncertainty")
+_AUTOGRAD_STANDARD_QUANTITIES = (
+    "energy",
+    "energy_ensemble",
+    "energy_uncertainty",
+    "feature",
+)
 _AUTOGRAD_GRADIENTS = ("positions", "strain")
 
 

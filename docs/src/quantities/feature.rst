@@ -56,11 +56,74 @@ following metadata:
   :py:func:`metatomic_torch.ModelOutput` is typically left empty.
 
 
+.. _feature-quantity-gradients:
+
 Gradients of the ``"feature"`` quantity
 ---------------------------------------
 
-The ``"feature"`` quantity is typically used with automatic differentiation for
-the gradients, and explicit gradients are not currently specified.
+The ``"feature"`` quantity can contain the following gradients:
+
+- **"positions"** (:math:`r_j`) gradients contain the derivatives of the
+  features :math:`f_i` with respect to the positions of the atoms.
+
+  .. math::
+
+      \frac{\partial f_i}{\partial r_j}
+
+.. list-table:: Metadata for positions gradients of the ``"feature"``
+  :widths: 2 3 7
+  :header-rows: 1
+
+  * - Metadata
+    - Names
+    - Description
+
+  * - samples
+    - ``["sample", "system", "atom"]``
+    - ``"sample"`` indicates which of the values samples we are taking the
+      gradient of (:math:`i` in the equation above), and ``("system", "atom")``
+      indicates which of the atom's positions we are taking the gradients with
+      respect to (:math:`j` in the equation above).
+
+  * - components
+    - ``"xyz"``
+    - there must be a single component named ``"xyz"`` with values 0, 1, 2;
+      indicating the direction of the displacement of the atom in the gradient
+      samples.
+
+  * - properties
+    -
+    - the same properties as the ``"feature"`` values.
+
+- **"strain"** (:math:`\epsilon`) gradients contain the derivatives of the
+  features with respect to a strain of the whole system, which deforms positions
+  and cell as :math:`r \to r (1 + \epsilon)`, with positions as row vectors.
+
+  .. math::
+
+    \frac{\partial f_i}{\partial \epsilon}
+
+.. list-table:: Metadata for strain gradients of the ``"feature"``
+  :widths: 2 3 7
+  :header-rows: 1
+
+  * - Metadata
+    - Names
+    - Description
+
+  * - samples
+    - ``"sample"``
+    - There is a single gradient sample dimension, ``"sample"`` indicating which
+      of the values samples we are taking the gradient of.
+
+  * - components
+    - ``["xyz_1", "xyz_2"]``
+    - Both ``"xyz_1"`` and ``"xyz_2"`` have values ``[0, 1, 2]``, and correspond
+      to the two axes of the 3x3 strain matrix :math:`\epsilon`.
+
+  * - properties
+    -
+    - the same properties as the ``"feature"`` values.
 
 
 ``"feature"`` as model output
