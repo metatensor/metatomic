@@ -62,6 +62,7 @@ class PairModel(TorchModel):
                 Quantity(name="test::vector", unit="", sample_kind="system"),
                 Quantity(name="test::per_atom", unit="", sample_kind="atom"),
                 Quantity(name="charge", unit="e", sample_kind="system"),
+                Quantity(name="feature", unit="", sample_kind="system"),
             ],
         )
 
@@ -86,7 +87,7 @@ class PairModel(TorchModel):
                 assert isinstance(system.positions, torch.Tensor)
                 assert isinstance(system.cell, torch.Tensor)
 
-            if request.name == "energy":
+            if request.name in ["energy", "feature"]:
                 energies = [self.pairs(system) for system in systems]
                 block = TensorBlock(
                     values=torch.stack(energies).reshape(-1, 1),
@@ -218,7 +219,7 @@ def test_capabilities():
     capabilities = model.capabilities()
     raw_capabilities = model._raw_capabilities()
 
-    # gradients are added for per-system energy and custom outputs
+    # gradients are added for per-system energy, feature and custom outputs
     assert capabilities.outputs[0].name == "energy"
     assert raw_capabilities.outputs[0].name == "energy"
     assert capabilities.outputs[0].gradients == ["positions", "strain"]
@@ -239,8 +240,14 @@ def test_capabilities():
     assert capabilities.outputs[3].gradients == []
     assert raw_capabilities.outputs[3].gradients == []
 
+    assert capabilities.outputs[4].name == "feature"
+    assert raw_capabilities.outputs[4].name == "feature"
+    assert capabilities.outputs[4].gradients == ["positions", "strain"]
+    assert raw_capabilities.outputs[4].gradients == []
 
-def test_autograd():
+
+@pytest.mark.parametrize("name, unit", [("energy", "eV"), ("feature", "")])
+def test_autograd(name, unit):
     model = PairModel()
 
     positions = [[0.0, 0.0, 0.0], [1.0, 0.5, 0.0], [0.2, 1.5, 0.3]]
@@ -249,8 +256,8 @@ def test_autograd():
     system, vectors = make_system(positions, cell, pairs)
 
     request = Quantity(
-        name="energy",
-        unit="eV",
+        name=name,
+        unit=unit,
         sample_kind="system",
         gradients=["positions", "strain"],
     )
@@ -289,7 +296,7 @@ def test_autograd():
 
     # we should only get positions gradients when we only request positions gradients
     request = Quantity(
-        name="energy", unit="eV", sample_kind="system", gradients=["positions"]
+        name=name, unit=unit, sample_kind="system", gradients=["positions"]
     )
     results = execute_model(model, [system], [request], check_consistency=True)
     assert results[0].block().gradients_list() == ["positions"]
