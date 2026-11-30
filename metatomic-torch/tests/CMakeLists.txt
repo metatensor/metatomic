@@ -35,6 +35,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-global-constructors")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-poison-system-directories")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-thread-safety-negative")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-lifetime-safety-intra-tu-suggestions")
 endif()
 
 file(GLOB ALL_TESTS *.cpp)

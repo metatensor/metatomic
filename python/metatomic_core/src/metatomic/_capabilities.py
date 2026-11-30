@@ -139,7 +139,8 @@ class ModelCapabilities:
         Devices on which this model can run.
 
         The devices should be ordered by preference: the first entry in this list should
-        be the best device for this model, and so on.
+        be the best device for this model, and so on. Duplicated devices are ignored,
+        keeping the first occurrence.
 
         The returned list is a copy, assign to this property to change the supported
         devices.
@@ -148,6 +149,7 @@ class ModelCapabilities:
 
     @supported_devices.setter
     def supported_devices(self, value: Sequence[str]):
+        supported_devices = []
         for device in value:
             if not isinstance(device, str):
                 raise ValueError(
@@ -158,7 +160,10 @@ class ModelCapabilities:
                     f"device must be one of {list(_VALID_DEVICES)}, got {device}"
                 )
 
-        self._supported_devices = list(value)
+            if device not in supported_devices:
+                supported_devices.append(device)
+
+        self._supported_devices = supported_devices
 
     @property
     def dtype(self) -> str:

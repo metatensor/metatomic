@@ -332,15 +332,19 @@ impl<'a> TryFrom<&'a JsonValue> for Quantity {
             description = None;
         }
 
-        let gradients = &value["gradients"];
-        if !gradients.is_array() {
+        if !value["gradients"].is_array() {
             return Err(Error::Serialization(
                 "'gradients' in JSON for Quantity must be an array".into()
             ));
         }
-        let gradients = gradients.members()
-            .map(Gradients::try_from)
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut gradients = Vec::new();
+        for gradient in value["gradients"].members() {
+            let gradient = Gradients::try_from(gradient)?;
+            // ignore duplicates, keeping first-seen order
+            if !gradients.contains(&gradient) {
+                gradients.push(gradient);
+            }
+        }
 
         let sample_kind = SampleKind::try_from(&value["sample_kind"])?;
 
@@ -385,6 +389,15 @@ mod tests {
         assert_eq!(parsed.unit, "eV");
         assert_eq!(parsed.gradients, vec![Gradients::Positions]);
         assert!(matches!(parsed.sample_kind, SampleKind::Atom));
+    }
+
+    #[test]
+    fn duplicated_gradients_are_ignored() {
+        let mut json: JsonValue = example().into();
+        json["gradients"] = json::array!["strain", "positions", "strain"];
+
+        let parsed = Quantity::try_from(&json).unwrap();
+        assert_eq!(parsed.gradients, vec![Gradients::Strain, Gradients::Positions]);
     }
 
     #[test]
