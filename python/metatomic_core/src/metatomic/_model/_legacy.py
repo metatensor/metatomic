@@ -168,7 +168,7 @@ class LegacyModel(TorchModel):
         """
         unknown = [key for key in options if key != "device"]
         if unknown:
-            raise ValueError(f"unknown options for LegacyModel: {', '.join(unknown)}")
+            raise ValueError(f"unknown options for LegacyModel: ', '.join(unknown)")
 
         if "device" in options:
             device = options["device"]
