@@ -35,7 +35,7 @@ inline double cell_width(const std::vector<double>& cell, const std::vector<uint
     // orthonormal basis of the other periodic vectors
     auto others = std::vector<std::array<double, 3>>();
     for (size_t other = 0; other < 3; other++) {
-        if (other != abc && pbc[other]) {
+        if (other != abc && (pbc[other] != 0)) {
             auto unit = vector(other);
             for (const auto& previous: others) {
                 remove_projection(unit, previous);
@@ -64,14 +64,17 @@ inline System test_system(const std::vector<double>& positions, const std::vecto
 
     auto pbc_data = std::vector<uint8_t>(3, 0);
     for (size_t abc = 0; abc < 3; abc++) {
-        pbc_data[abc] = cell[3 * abc] != 0.0 || cell[3 * abc + 1] != 0.0 || cell[3 * abc + 2] != 0.0;
+        pbc_data[abc] = static_cast<uint8_t>(
+            cell[3 * abc] != 0.0 ||
+            cell[3 * abc + 1] != 0.0 ||
+            cell[3 * abc + 2] != 0.0
+        );
     }
 
     // the search below goes up to two cells away, which finds all the pairs
     // between atoms inside the cell if it is at least half the cutoff wide
     for (size_t abc = 0; abc < 3; abc++) {
-        if (pbc_data[abc]) {
-            INFO("the cell is too small for the cutoff along direction " << abc);
+        if (pbc_data[abc] != 0) {
             REQUIRE(2.0 * cell_width(cell, pbc_data, abc) >= cutoff);
         }
     }

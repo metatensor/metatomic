@@ -50,6 +50,10 @@ def test_model_capabilities(capabilities):
     capabilities.supported_devices.append("metal")
     assert capabilities.supported_devices == ["cpu", "cuda"]
 
+    # duplicated devices are ignored
+    capabilities.supported_devices = ["cuda", "cpu", "cuda"]
+    assert capabilities.supported_devices == ["cuda", "cpu"]
+
     capabilities.outputs.append(capabilities.outputs[0])
     assert len(capabilities.outputs) == 2
 
