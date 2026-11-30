@@ -5,6 +5,7 @@ by wrapping them in a :py:class:`metatomic.TorchModel`.
 """
 
 import collections
+import copy
 import ctypes
 import os
 from typing import Optional
@@ -186,7 +187,7 @@ class LegacyModel(TorchModel):
 
         # systems are moved to the requested device, so engines can keep them
         # on the CPU even if the model can not run there
-        capabilities = ModelCapabilities.from_dict(self._capabilities.to_dict())
+        capabilities = copy.deepcopy(self._capabilities)
         capabilities.supported_devices = [*capabilities.supported_devices, "cpu"]
         return capabilities
 
