@@ -8,6 +8,18 @@
 
 #include "./internal/utils.hpp"
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 using namespace metatomic_torch;
 
 std::string pick_device_pywrapper(
@@ -109,6 +121,37 @@ static double unit_conversion_factor_backward_compatible(
     }
 }
 
+/// libtorch keeps pointers into this library (custom classes, operator
+/// schemas, ...) which are not removed when the library is unloaded. Unloading
+/// it (with `dlclose`/`FreeLibrary`) would then lead to crashes the next time
+/// these pointers are used. To prevent this, we pin the library in memory when
+/// it is first loaded, so it is never unloaded before the process exits.
+///
+/// On Linux, we also pass `-z nodelete` to the linker for the same purpose.
+struct PinLibraryInMemory {
+    PinLibraryInMemory() {
+#if defined(_WIN32)
+        HMODULE module = nullptr;
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            // the address of this static instance is inside the library, and can
+            // be used to find the library itself
+            reinterpret_cast<LPCWSTR>(this),
+            &module
+        );
+#else
+        Dl_info info;
+        if (dladdr(this, &info) != 0 && info.dli_fname != nullptr) {
+            // increases the reference count of the already loaded library,
+            // adding NODELETE to the flags
+            dlopen(info.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE);
+        }
+#endif
+    }
+};
+
+static PinLibraryInMemory PIN_LIBRARY_IN_MEMORY;
+
 TORCH_LIBRARY(metatomic, m) {
     // There is no way to access the docstrings from Python, so we don't bother
     // setting them to something useful here.
@@ -167,7 +210,7 @@ TORCH_LIBRARY(metatomic, m) {
             torch::arg("_1") = torch::IValue(),
             torch::arg("dtype") = torch::nullopt,
             torch::arg("device") = torch::nullopt,
-            torch::arg("non_blocking") = false
+            torch::arg("non_blocking") = false,
         })
         .def("add_neighbor_list", &SystemHolder::add_neighbor_list, DOCSTRING,
             {torch::arg("options"), torch::arg("neighbors")}
