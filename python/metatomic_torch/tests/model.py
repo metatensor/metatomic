@@ -219,7 +219,7 @@ def test_save(model, tmp_path, monkeypatch):
 
     check_atomistic_model("export.pt")
 
-    # Legacy AtomisticModel exports use `0.1.999` when saving from a 
+    # Legacy AtomisticModel exports use `0.1.999` when saving from a
     # dev build or a recent version of metatomic
     monkeypatch.setattr(
         "metatomic_torch._legacy._model.metatomic_version", "0.2.0.dev1"

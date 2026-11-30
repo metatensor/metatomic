@@ -474,6 +474,9 @@ def test_plugin(tmp_path, system):
     with pytest.raises(MetatomicError, match=message):
         metatomic.load_model(str(not_a_model), plugin_name="metatomic-torch")
 
+    # files exported by another version of metatomic-torch are left to other
+    # plugins. `AtomisticModel.save()` always writes a 0.1 version, so this stamps
+    # a plain TorchScript module as 0.2.0
     newer = str(tmp_path / "newer.pt")
     torch.jit.save(
         torch.jit.script(torch.nn.Linear(1, 1)),
