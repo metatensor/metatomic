@@ -14,7 +14,7 @@ from metatomic.torch import (
     System,
 )
 
-from ._tests_utils import prints_to_stderr
+from ._tests_utils import torchscript_warning
 
 
 def test_sample_kind(capfd):
@@ -52,7 +52,7 @@ def test_sample_kind(capfd):
 
     # Initialize model output with per_atom=True and check that sample_kind is set to
     # "atom".
-    with prints_to_stderr(capfd, match=per_atom_deprecation_message):
+    with torchscript_warning(capfd, match=per_atom_deprecation_message, printed=True):
         output = ModelOutput(per_atom=True)
 
     with pytest.warns(DeprecationWarning, match=per_atom_deprecation_message):
@@ -88,7 +88,9 @@ def test_sample_kind(capfd):
         "`per_atom` only makes sense for `sample_kind` 'atom' and 'system'"
     )
     with pytest.raises(ValueError, match=message):
-        with prints_to_stderr(capfd, match=per_atom_deprecation_message):
+        with torchscript_warning(
+            capfd, match=per_atom_deprecation_message, printed=True
+        ):
             _ = output.per_atom
 
     torch.set_warn_always(False)

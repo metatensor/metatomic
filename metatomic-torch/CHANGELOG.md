@@ -63,6 +63,7 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 - `metatomic.torch.systems_to_torch` can now convert `chemfiles.Frame`,
   `pyscf.gto.mole.Mole` and `pyscf.pbc.gto.cell.Cell` objects into
   `metatomic.torch.System`.
+- Added support for PyTorch v2.15 in the PyPI wheels
 
 ### Changed
 

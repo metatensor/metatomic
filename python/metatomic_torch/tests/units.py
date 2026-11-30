@@ -11,7 +11,7 @@ from metatomic.torch import (
     unit_dimension_for_quantity,
 )
 
-from ._tests_utils import prints_to_stderr
+from ._tests_utils import torchscript_warning
 
 
 def test_conversion_length_3arg(capfd):
@@ -20,7 +20,9 @@ def test_conversion_length_3arg(capfd):
         "deprecated; use the 2-argument unit_conversion_factor(from, to) "
         "instead. The quantity parameter is no longer needed."
     )
-    with prints_to_stderr(capfd, match=re.escape(message)):
+    with torchscript_warning(
+        capfd, match=re.escape(message), category=DeprecationWarning
+    ):
         factor = unit_conversion_factor("length", "angstrom", "nm")
     assert factor == 1e-10 / 1e-9
 

@@ -3,7 +3,7 @@ import torch
 
 import metatomic.torch as mta
 
-from ._tests_utils import prints_to_stderr
+from ._tests_utils import torchscript_warning
 
 
 def test_pick_device_basic():
@@ -30,8 +30,8 @@ def test_pick_device_requested_if_available():
 
 def test_pick_device_ignores_unrecognized_and_warns(capfd):
     # Ensure unrecognized device names are ignored and a warning is emitted
-    message = "Warning: ignoring unknown device 'fooo' from `model_devices`"
-    with prints_to_stderr(capfd, match=message):
+    message = "ignoring unknown device 'fooo' from `model_devices`"
+    with torchscript_warning(capfd, match=message, category=UserWarning):
         res = mta.pick_device(["cpu", "fooo"], None)
 
     assert isinstance(res, str)

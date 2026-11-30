@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import warnings
 from typing import Dict, List, Optional
 
 import ase.build
@@ -29,7 +30,7 @@ from metatomic_ase._calculator import (
     _full_3x3_to_voigt_6_stress,
 )
 
-from ._tests_utils import ALL_DEVICE_DTYPE, STR_TO_DTYPE, prints_to_stderr
+from ._tests_utils import ALL_DEVICE_DTYPE, STR_TO_DTYPE, torchscript_warning
 
 
 CUTOFF = 5.0
@@ -537,14 +538,21 @@ model.save("{model_path}", collect_extensions="{extensions_directory}")
         capture_output=True,
     )
 
+    # both this and the other warning below are emitted from C++ code, so they are
+    # printed to stderr in torch <2.15, making it hard to separate them.
+    message = (
+        f"The model at '{model_path}' was exported with extension 'metatomic_lj_test'"
+    )
+    warnings.filterwarnings("ignore", message=message, category=UserWarning)
+
     message = (
         "This is likely due to missing TorchScript extensions.\n"
         "Make sure to provide the path to the extensions directory if "
         "your extensions are not installed system-wide."
     )
     with pytest.raises(RuntimeError, match=message):
-        printed_err = "Warning: failed to load TorchScript extension metatomic_lj_test"
-        with prints_to_stderr(capfd, match=printed_err):
+        message = "failed to load TorchScript extension metatomic_lj_test"
+        with torchscript_warning(capfd, match=message, category=UserWarning):
             MetatomicCalculator(model_path, check_consistency=True)
 
     # Now actually loading the extensions
