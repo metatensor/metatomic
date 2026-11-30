@@ -72,4 +72,6 @@ filterwarnings = [
     # deprecation warnings from ASE
     "ignore:Setting the shape on a NumPy array:DeprecationWarning",
     "ignore:Use thermalize_momenta:DeprecationWarning",
+    # Metal usage on github actions runners
+    "ignore:Skipping device Apple Paravirtual device that does not support Metal 2.0:UserWarning",
 ]

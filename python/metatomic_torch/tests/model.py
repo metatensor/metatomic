@@ -24,7 +24,7 @@ from metatomic.torch import (
 )
 from metatomic.torch.model import _convert_systems_units
 
-from ._tests_utils import prints_to_stderr
+from ._tests_utils import torchscript_warning
 
 
 class MinimalModel(torch.nn.Module):
@@ -785,7 +785,7 @@ def test_deprecated_outputs(system, old_new_names, capfd):
             f"please update this code to use '{new_name}' instead."
         )
 
-    with prints_to_stderr(capfd, match=stderr_warning):
+    with torchscript_warning(capfd, match=stderr_warning, printed=True):
         capabilities = make_capabilities(old_name)
 
     message = (
@@ -813,7 +813,7 @@ def test_deprecated_outputs(system, old_new_names, capfd):
 
     ######### case 2: model uses the old name, engine uses the new name #########
     model = CustomOutputModel([old_name], propertie_names={old_name: "mass"})
-    with prints_to_stderr(capfd, match=stderr_warning):
+    with torchscript_warning(capfd, match=stderr_warning, printed=True):
         capabilities = make_capabilities(old_name)
 
     message = (
