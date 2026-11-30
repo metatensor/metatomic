@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cctype>
 
+#include <limits>
 #include <vector>
 #include <sstream>
 #include <map>
@@ -17,7 +18,7 @@
 #include <nlohmann/json.hpp>
 
 namespace metatomic {
-namespace detail {
+namespace details {
 
 inline std::vector<std::string> read_string_array(
     const nlohmann::json& j, const std::string& key, const char* context
@@ -85,7 +86,35 @@ inline double f64_from_hex(const nlohmann::json& j, const std::string& context) 
     return value;
 }
 
-} // namespace detail
+/// Remove all empty strings from `strings`, keeping the order of the
+/// remaining ones.
+inline std::vector<std::string> remove_empty(std::vector<std::string> strings) {
+    strings.erase(
+        std::remove(strings.begin(), strings.end(), std::string()),
+        strings.end()
+    );
+    return strings;
+}
+
+/// Remove duplicated entries from `values`, keeping the first occurrence of
+/// each value.
+template <typename T>
+std::vector<T> remove_duplicates(std::vector<T> values) {
+    // move unique values to the front of the vector, then remove the rest
+    auto unique_end = values.begin();
+    for (auto it = values.begin(); it != values.end(); ++it) {
+        if (std::find(values.begin(), unique_end, *it) == unique_end) {
+            if (it != unique_end) {
+                *unique_end = std::move(*it);
+            }
+            ++unique_end;
+        }
+    }
+    values.erase(unique_end, values.end());
+    return values;
+}
+
+} // namespace details
 
 
 /// Options for the calculation of a pair list (neighbor list)
@@ -130,6 +159,34 @@ public:
     /// Get the list of requestors for this pair list.
     const std::vector<std::string>& requestors() const {
         return requestors_;
+    }
+
+    /// Set the cutoff radius for this pair list.
+    ///
+    /// @throw metatomic::Error if the value is not a finite positive number.
+    void set_cutoff(double value) {
+        Builder::validate_cutoff(value);
+        cutoff_ = value;
+    }
+
+    /// Set whether this pair list is a full list.
+    void set_full_list(bool value) {
+        full_list_ = value;
+    }
+
+    /// Set whether this pair list is strict.
+    void set_strict(bool value) {
+        strict_ = value;
+    }
+
+    /// Set the list of requestors for this pair list.
+    ///
+    /// Empty strings and duplicates are ignored, keeping first-seen order.
+    void set_requestors(std::vector<std::string> value) {
+        requestors_.clear();
+        for (auto& requestor: value) {
+            Builder::add_requestor_to(requestors_, std::move(requestor));
+        }
     }
 
     /// Add a new requestor to the list for these `PairListOptions`.
@@ -210,8 +267,13 @@ public:
         }
 
         /// Set the list of requestors for this pair list.
+        ///
+        /// Empty strings and duplicates are ignored, keeping first-seen order.
         Builder& requestors(std::vector<std::string> value) {
-            requestors_ = std::move(value);
+            requestors_.clear();
+            for (auto& requestor: value) {
+                add_requestor_to(requestors_, std::move(requestor));
+            }
             return *this;
         }
 
@@ -256,10 +318,10 @@ inline void to_json(nlohmann::json& j, const PairListOptions& p){
     j = nlohmann::json{
         {"type", "metatomic_pair_list_options"},
         // Store cutoff as hex-encoded bit pattern, so the round-trip is exact
-        {"cutoff", detail::f64_to_hex(p.cutoff())},
+        {"cutoff", details::f64_to_hex(p.cutoff())},
         {"full_list", p.full_list()},
         {"strict", p.strict()},
-        {"requestors", p.requestors()}
+        {"requestors", p.requestors()},
     };
 }
 
@@ -277,7 +339,7 @@ inline PairListOptions from_json(
     if (!j.contains("cutoff")) {
         throw metatomic::Error("'cutoff' in JSON for PairListOptions must be a hex-encoded string");
     }
-    double cutoff = detail::f64_from_hex(j["cutoff"], "'cutoff' in JSON for PairListOptions");
+    double cutoff = details::f64_from_hex(j["cutoff"], "'cutoff' in JSON for PairListOptions");
 
     if (!std::isfinite(cutoff) || cutoff <= 0.0) {
         throw metatomic::Error("'cutoff' in JSON for PairListOptions must be a finite positive number");
@@ -344,8 +406,10 @@ public:
             std::vector<std::string> model,
             std::vector<std::string> architecture,
             std::vector<std::string> implementation
-        ) : model_(std::move(model)), architecture_(std::move(architecture)),
-            implementation_(std::move(implementation)) {}
+        ) : model_(details::remove_empty(std::move(model))),
+            architecture_(details::remove_empty(std::move(architecture))),
+            implementation_(details::remove_empty(std::move(implementation)))
+        {}
 
         friend class ModelMetadata;
     public:
@@ -364,12 +428,55 @@ public:
             return implementation_;
         }
 
+        /// Set the references about the model as a whole. Empty strings are
+        /// ignored.
+        void set_model(std::vector<std::string> value) {
+            model_ = details::remove_empty(std::move(value));
+        }
+
+        /// Set the references about the architecture of the model. Empty
+        /// strings are ignored.
+        void set_architecture(std::vector<std::string> value) {
+            architecture_ = details::remove_empty(std::move(value));
+        }
+
+        /// Set the references about the implementation of the model. Empty
+        /// strings are ignored.
+        void set_implementation(std::vector<std::string> value) {
+            implementation_ = details::remove_empty(std::move(value));
+        }
+
+        /// Add a reference about the model as a whole. Empty strings are
+        /// ignored.
+        void add_model(std::string reference) {
+            if (!reference.empty()) {
+                model_.emplace_back(std::move(reference));
+            }
+        }
+
+        /// Add a reference about the architecture of the model. Empty strings
+        /// are ignored.
+        void add_architecture(std::string reference) {
+            if (!reference.empty()) {
+                architecture_.emplace_back(std::move(reference));
+            }
+        }
+
+        /// Add a reference about the implementation of the model. Empty
+        /// strings are ignored.
+        void add_implementation(std::string reference) {
+            if (!reference.empty()) {
+                implementation_.emplace_back(std::move(reference));
+            }
+        }
+
         /// Builder for `References`.
         ///
         /// Use `References::builder()` to create a new builder, set the
         /// fields via the setters, and call `build()` to obtain a
         /// fully-initialized `References`. All fields default to empty
-        /// lists, so `build()` always succeeds.
+        /// lists, so `build()` always succeeds. Empty strings are removed
+        /// from all fields when building.
         class Builder {
         private:
             std::vector<std::string> model_;
@@ -448,9 +555,12 @@ private:
         std::string description,
         References references,
         std::map<std::string, std::string> extra
-    ) : name_(std::move(name)), authors_(std::move(authors)),
-        description_(std::move(description)), references_(std::move(references)),
-        extra_(std::move(extra)) {}
+    ) : name_(std::move(name)),
+        authors_(details::remove_empty(std::move(authors))),
+        description_(std::move(description)),
+        references_(std::move(references)),
+        extra_(std::move(extra))
+    {}
 
 public:
     /// Get the name of the model.
@@ -478,12 +588,46 @@ public:
         return extra_;
     }
 
+    /// Set the name of the model.
+    void set_name(std::string value) {
+        name_ = std::move(value);
+    }
+
+    /// Set the list of authors of the model. Empty strings are ignored.
+    void set_authors(std::vector<std::string> value) {
+        authors_ = details::remove_empty(std::move(value));
+    }
+
+    /// Add an author to the list of authors of the model. Empty strings are
+    /// ignored.
+    void add_author(std::string author) {
+        if (!author.empty()) {
+            authors_.emplace_back(std::move(author));
+        }
+    }
+
+    /// Set the description of the model.
+    void set_description(std::string value) {
+        description_ = std::move(value);
+    }
+
+    /// Set the references for the model.
+    void set_references(References value) {
+        references_ = std::move(value);
+    }
+
+    /// Set the extra metadata for the model.
+    void set_extra(std::map<std::string, std::string> value) {
+        extra_ = std::move(value);
+    }
+
     /// Builder for `ModelMetadata`.
     ///
     /// Use `ModelMetadata::builder()` to create a new builder, set the
     /// fields via the setters, and call `build()` to obtain a
     /// fully-initialized `ModelMetadata`. All fields have defaults, so
-    /// `build()` always succeeds.
+    /// `build()` always succeeds. Empty strings are removed from the authors
+    /// and references when building.
     class Builder {
     private:
         std::string name_;
@@ -606,7 +750,7 @@ inline void to_json(nlohmann::json& j, const ModelMetadata::References& r) {
     j = nlohmann::json{
         {"model", r.model()},
         {"architecture", r.architecture()},
-        {"implementation", r.implementation()}
+        {"implementation", r.implementation()},
     };
 }
 
@@ -617,11 +761,29 @@ inline ModelMetadata::References from_json(
         throw metatomic::Error("invalid JSON data for references in ModelMetadata, expected an object");
     }
 
-    return ModelMetadata::References::builder()
-        .model(detail::read_string_array(j, "model", "references of ModelMetadata"))
-        .architecture(detail::read_string_array(j, "architecture", "references of ModelMetadata"))
-        .implementation(detail::read_string_array(j, "implementation", "references of ModelMetadata"))
-        .build();
+    auto builder = ModelMetadata::References::builder();
+    for (const auto* section: {"model", "architecture", "implementation"}) {
+        auto references = details::read_string_array(j, section, "references of ModelMetadata");
+        // Empty references would be silently removed by the builder, but
+        // they are invalid in JSON
+        for (const auto& ref : references) {
+            if (ref.empty()) {
+                throw metatomic::Error(
+                    std::string("reference can not be empty string (in '") + section + "' section)"
+                );
+            }
+        }
+
+        if (std::strcmp(section, "model") == 0) {
+            builder.model(std::move(references));
+        } else if (std::strcmp(section, "architecture") == 0) {
+            builder.architecture(std::move(references));
+        } else {
+            builder.implementation(std::move(references));
+        }
+    }
+
+    return builder.build();
 }
 
 inline void to_json(nlohmann::json& j, const ModelMetadata& m) {
@@ -631,7 +793,7 @@ inline void to_json(nlohmann::json& j, const ModelMetadata& m) {
         {"authors", m.authors()},
         {"description", m.description()},
         {"references", m.references()},
-        {"extra", m.extra()}
+        {"extra", m.extra()},
     };
 }
 
@@ -651,7 +813,7 @@ inline ModelMetadata from_json(
     }
     std::string name = j["name"].get<std::string>();
 
-    auto authors = metatomic::detail::read_string_array(j, "authors", "JSON for ModelMetadata");
+    auto authors = metatomic::details::read_string_array(j, "authors", "JSON for ModelMetadata");
 
     if (!j.contains("description") || !j["description"].is_string()) {
         throw metatomic::Error("'description' in JSON for ModelMetadata must be a string");
@@ -678,25 +840,6 @@ inline ModelMetadata from_json(
     for (const auto& author : authors) {
         if (author.empty()) {
             throw metatomic::Error("author can not be empty string in ModelMetadata");
-        }
-    }
-
-    // Validate references content
-    for (const auto& ref : references.model()) {
-        if (ref.empty()) {
-            throw metatomic::Error("reference can not be empty string (in 'model' section)");
-        }
-    }
-
-    for (const auto& ref : references.architecture()) {
-        if (ref.empty()) {
-            throw metatomic::Error("reference can not be empty string (in 'architecture' section)");
-        }
-    }
-
-    for (const auto& ref : references.implementation()) {
-        if (ref.empty()) {
-            throw metatomic::Error("reference can not be empty string (in 'implementation' section)");
         }
     }
 
@@ -758,7 +901,7 @@ private:
     ) : name_(std::move(name)),
         unit_(std::move(unit)),
         sample_kind_(sample_kind),
-        gradients_(std::move(gradients)),
+        gradients_(details::remove_duplicates(std::move(gradients))),
         description_(std::move(description))
     {}
 
@@ -788,6 +931,40 @@ public:
         return sample_kind_;
     }
 
+    /// Set the name of this quantity.
+    void set_name(std::string value) {
+        name_ = std::move(value);
+    }
+
+    /// Set the unit of this quantity.
+    void set_unit(std::string value) {
+        unit_ = std::move(value);
+    }
+
+    /// Set the description of this quantity.
+    void set_description(std::string value) {
+        description_ = std::move(value);
+    }
+
+    /// Set the list of explicit gradients for this quantity. Duplicated
+    /// gradients are ignored.
+    void set_gradients(std::vector<Gradients> value) {
+        gradients_ = details::remove_duplicates(std::move(value));
+    }
+
+    /// Add an explicit gradient to this quantity. If the gradient is already
+    /// in the list, this does nothing.
+    void add_gradient(Gradients gradient) {
+        if (std::find(gradients_.begin(), gradients_.end(), gradient) == gradients_.end()) {
+            gradients_.push_back(gradient);
+        }
+    }
+
+    /// Set the kind of samples this quantity is associated with.
+    void set_sample_kind(SampleKind value) {
+        sample_kind_ = value;
+    }
+
     /// Check if two `Quantity` are equal.
     bool operator==(const Quantity& other) const {
         return name_ == other.name_ &&
@@ -811,7 +988,8 @@ public:
     /// `name`, `unit`, and `sample_kind` are required and must be set before
     /// calling `build()`, otherwise `build()` throws `metatomic::Error`.
     /// `description` defaults to an empty string and `gradients` defaults to
-    /// an empty list.
+    /// an empty list. Duplicated entries in `gradients` are removed when
+    /// building.
     class Builder {
     private:
         std::optional<std::string> name_;
@@ -951,7 +1129,7 @@ private:
         atomic_types_(std::move(atomic_types)),
         interaction_range_(interaction_range),
         length_unit_(std::move(length_unit)),
-        supported_devices_(std::move(supported_devices)),
+        supported_devices_(details::remove_duplicates(std::move(supported_devices))),
         dtype_(dtype) {}
 
 public:
@@ -985,6 +1163,53 @@ public:
         return dtype_;
     }
 
+    /// Set the list of outputs this model can provide.
+    void set_outputs(std::vector<Quantity> value) {
+        outputs_ = std::move(value);
+    }
+
+    /// Add an output to the list of outputs this model can provide.
+    void add_output(Quantity output) {
+        outputs_.emplace_back(std::move(output));
+    }
+
+    /// Set the atomic types this model supports.
+    void set_atomic_types(std::vector<int32_t> value) {
+        atomic_types_ = std::move(value);
+    }
+
+    /// Set the interaction range of the model.
+    ///
+    /// @throw metatomic::Error if the value is negative.
+    void set_interaction_range(double value) {
+        validate_interaction_range(value);
+        interaction_range_ = value;
+    }
+
+    /// Set the length unit of the model.
+    void set_length_unit(std::string value) {
+        length_unit_ = std::move(value);
+    }
+
+    /// Set the devices on which this model can run. Duplicated devices are
+    /// ignored.
+    void set_supported_devices(std::vector<Device> value) {
+        supported_devices_ = details::remove_duplicates(std::move(value));
+    }
+
+    /// Add a device to the list of devices on which this model can run. If the
+    /// device is already in the list, this does nothing.
+    void add_supported_device(Device device) {
+        if (std::find(supported_devices_.begin(), supported_devices_.end(), device) == supported_devices_.end()) {
+            supported_devices_.push_back(device);
+        }
+    }
+
+    /// Set the data type of the model.
+    void set_dtype(DType value) {
+        dtype_ = value;
+    }
+
     /// Check if two `ModelCapabilities` are equal.
     bool operator==(const ModelCapabilities& other) const {
         return outputs_ == other.outputs_ &&
@@ -1009,7 +1234,8 @@ public:
     /// `atomic_types`, `interaction_range`, `length_unit`,
     /// `supported_devices`, and `dtype` are required and must be set before
     /// calling `build()`, otherwise `build()` throws `metatomic::Error`.
-    /// `outputs` defaults to an empty list.
+    /// `outputs` defaults to an empty list. Duplicated entries in
+    /// `supported_devices` are removed when building.
     class Builder {
     private:
         std::vector<Quantity> outputs_;
@@ -1261,7 +1487,7 @@ inline void to_json(nlohmann::json& j, const Quantity& q) {
         {"name", q.name()},
         {"unit", q.unit()},
         {"gradients", q.gradients()},
-        {"sample_kind", q.sample_kind()}
+        {"sample_kind", q.sample_kind()},
     };
 
     if (!q.description().empty()) {
@@ -1327,10 +1553,10 @@ inline void to_json(nlohmann::json& j, const ModelCapabilities& c) {
         {"atomic_types", c.atomic_types()},
         // Store interaction_range as hex-encoded bit pattern, so the round-trip
         // is exact and infinite values can be represented
-        {"interaction_range", detail::f64_to_hex(c.interaction_range())},
+        {"interaction_range", details::f64_to_hex(c.interaction_range())},
         {"length_unit", c.length_unit()},
         {"supported_devices", c.supported_devices()},
-        {"dtype", c.dtype()}
+        {"dtype", c.dtype()},
     };
 }
 
@@ -1358,16 +1584,32 @@ inline ModelCapabilities from_json(
     }
     std::vector<int32_t> atomic_types;
     for (const auto& atomic_type : j["atomic_types"]) {
+        auto error = metatomic::Error("'atomic_types' in JSON for ModelCapabilities must be an array of 32-bit integers");
         if (!atomic_type.is_number_integer()) {
-            throw metatomic::Error("'atomic_types' in JSON for ModelCapabilities must be an array of integers");
+            throw error;
         }
+
+        // `get<int32_t>()` does not check the range of the value, so we need to
+        // do it manually. nlohmann::json stores positive integers as unsigned
+        // and negative ones as signed.
+        if (atomic_type.is_number_unsigned()) {
+            if (atomic_type.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+                throw error;
+            }
+        } else {
+            auto value = atomic_type.get<int64_t>();
+            if (value < std::numeric_limits<int32_t>::min() || value > std::numeric_limits<int32_t>::max()) {
+                throw error;
+            }
+        }
+
         atomic_types.push_back(atomic_type.get<int32_t>());
     }
 
     if (!j.contains("interaction_range")) {
         throw metatomic::Error("'interaction_range' in JSON for ModelCapabilities must be a hex-encoded string");
     }
-    double interaction_range = detail::f64_from_hex(
+    double interaction_range = details::f64_from_hex(
         j["interaction_range"], "'interaction_range' in JSON for ModelCapabilities"
     );
     if (std::isnan(interaction_range) || interaction_range < 0.0) {
@@ -1378,14 +1620,6 @@ inline ModelCapabilities from_json(
         throw metatomic::Error("'length_unit' in JSON for ModelCapabilities must be a string");
     }
     std::string length_unit = j["length_unit"].get<std::string>();
-
-    // Validate that `length_unit` has the dimension of length by asking the
-    // C API for a conversion factor to meters. The call only succeeds when
-    // the dimensions match; otherwise `check_status` throws with the C API's
-    // dimension-mismatch message.
-    double conversion_factor = 0.0;
-    auto status = mta_unit_conversion_factor(length_unit.c_str(), "m", &conversion_factor);
-    metatomic::details::check_status(status);
 
     if (!j.contains("supported_devices") || !j["supported_devices"].is_array()) {
         throw metatomic::Error("'supported_devices' in JSON for ModelCapabilities must be an array");

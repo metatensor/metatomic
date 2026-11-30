@@ -70,7 +70,7 @@ static metatensor::Labels range_labels(const std::string& name, size_t count) {
 
 LennardJonesOptions::LennardJonesOptions(const std::map<std::string, std::string>& options) {
     const std::set<std::string> REQUIRED_KEYS = {
-        "sigma", "epsilon", "cutoff", "atomic_type", "length_unit", "energy_unit"
+        "sigma", "epsilon", "cutoff", "atomic_type", "length_unit", "energy_unit",
     };
 
     size_t required_found = 0;

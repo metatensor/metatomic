@@ -132,17 +132,6 @@ static bool contains(const std::vector<Gradients>& gradients, Gradients gradient
     return std::find(gradients.begin(), gradients.end(), gradient) != gradients.end();
 }
 
-/// Copy of `quantity`, with its gradients replaced by `gradients`
-static metatomic::Quantity with_gradients(const metatomic::Quantity& quantity, std::vector<Gradients> gradients) {
-    return metatomic::Quantity::builder()
-        .name(quantity.name())
-        .unit(quantity.unit())
-        .sample_kind(quantity.sample_kind())
-        .description(quantity.description())
-        .gradients(std::move(gradients))
-        .build();
-}
-
 /// Find the output in `capabilities` with the same name and sample kind as
 /// `request`, if any
 static std::optional<metatomic::Quantity> find_output(
@@ -215,10 +204,10 @@ static metatomic::ModelCapabilities legacy_capabilities(metatensor_torch::Module
         .build();
 }
 
-static metatomic::ModelCapabilities full_capabilities(metatomic::ModelCapabilities declared) {
+static metatomic::ModelCapabilities full_capabilities(metatomic::ModelCapabilities capabilities) {
     // add the gradients computed with autograd to the declared outputs
     auto outputs = std::vector<metatomic::Quantity>();
-    for (const auto& output: declared.outputs()) {
+    for (auto output: capabilities.outputs()) {
         auto gradients = output.gradients();
         if (supports_autograd(output)) {
             for (auto gradient: {Gradients::Positions, Gradients::Strain}) {
@@ -227,10 +216,12 @@ static metatomic::ModelCapabilities full_capabilities(metatomic::ModelCapabiliti
                 }
             }
         }
-        outputs.push_back(with_gradients(output, std::move(gradients)));
+
+        output.set_gradients(std::move(gradients));
+        outputs.emplace_back(std::move(output));
     }
 
-    auto devices = declared.supported_devices();
+    auto devices = capabilities.supported_devices();
     // the systems are moved to the requested device, so engines can keep them
     // on the CPU even if the model can not run there
     auto cpu = metatomic::ModelCapabilities::Device::CPU;
@@ -238,14 +229,10 @@ static metatomic::ModelCapabilities full_capabilities(metatomic::ModelCapabiliti
         devices.push_back(cpu);
     }
 
-    return metatomic::ModelCapabilities::builder()
-        .outputs(std::move(outputs))
-        .atomic_types(declared.atomic_types())
-        .interaction_range(declared.interaction_range())
-        .length_unit(declared.length_unit())
-        .supported_devices(std::move(devices))
-        .dtype(declared.dtype())
-        .build();
+    capabilities.set_outputs(std::move(outputs));
+    capabilities.set_supported_devices(std::move(devices));
+
+    return capabilities;
 }
 
 /// Get the inputs requested by the legacy `model`, as metatomic-core quantities
@@ -428,7 +415,7 @@ static std::pair<std::vector<metatomic::Quantity>, std::vector<std::vector<Gradi
 ) {
     auto inner_outputs = std::vector<metatomic::Quantity>();
     auto autograd = std::vector<std::vector<Gradients>>();
-    for (const auto& request: requested_outputs) {
+    for (auto request: requested_outputs) {
         auto output = find_output(declared, request);
         auto explicit_gradients = std::vector<Gradients>();
         auto autograd_gradients = std::vector<Gradients>();
@@ -447,7 +434,8 @@ static std::pair<std::vector<metatomic::Quantity>, std::vector<std::vector<Gradi
             );
         }
 
-        inner_outputs.push_back(with_gradients(request, std::move(explicit_gradients)));
+        request.set_gradients(std::move(explicit_gradients));
+        inner_outputs.emplace_back(std::move(request));
         autograd.push_back(std::move(autograd_gradients));
     }
 
@@ -788,7 +776,7 @@ std::vector<metatensor::TensorMap> LegacyModel::execute_inner(
         }
 
         auto values = module_.forward({
-            c10::List<System>(torch_systems), legacy_outputs, torch_selected
+            c10::List<System>(torch_systems), legacy_outputs, torch_selected,
         }).toGenericDict();
 
         for (auto i: batch) {

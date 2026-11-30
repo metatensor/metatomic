@@ -31,6 +31,10 @@ def test_quantity(quantity):
     quantity.gradients.append("strain")
     assert quantity.gradients == ["positions"]
 
+    # duplicated gradients are ignored
+    quantity.gradients = ["strain", "positions", "strain"]
+    assert quantity.gradients == ["strain", "positions"]
+
 
 def test_quantity_errors():
     message = "name must be a string"

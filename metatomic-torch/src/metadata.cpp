@@ -47,18 +47,6 @@ static std::vector<metatomic::Gradients> gradients_from_strings(const std::vecto
     return result;
 }
 
-/// Get a `metatomic::Quantity::Builder` initialized with all the data from
-/// `quantity`, to create a modified copy of `quantity`.
-static metatomic::Quantity::Builder quantity_builder(const metatomic::Quantity& quantity) {
-    auto builder = metatomic::Quantity::builder();
-    builder.name(quantity.name())
-        .unit(quantity.unit())
-        .sample_kind(quantity.sample_kind())
-        .gradients(quantity.gradients())
-        .description(quantity.description());
-    return builder;
-}
-
 QuantityHolder::QuantityHolder(
     std::string name,
     std::string unit,
@@ -79,11 +67,11 @@ QuantityHolder::QuantityHolder(metatomic::Quantity quantity):
 {}
 
 void QuantityHolder::set_name(std::string name) {
-    quantity_ = quantity_builder(quantity_).name(std::move(name)).build();
+    quantity_.set_name(std::move(name));
 }
 
 void QuantityHolder::set_unit(std::string unit) {
-    quantity_ = quantity_builder(quantity_).unit(std::move(unit)).build();
+    quantity_.set_unit(std::move(unit));
 }
 
 std::string QuantityHolder::sample_kind() const {
@@ -91,9 +79,7 @@ std::string QuantityHolder::sample_kind() const {
 }
 
 void QuantityHolder::set_sample_kind(const std::string& sample_kind) {
-    quantity_ = quantity_builder(quantity_)
-        .sample_kind(sample_kind_from_string(sample_kind))
-        .build();
+    quantity_.set_sample_kind(sample_kind_from_string(sample_kind));
 }
 
 std::vector<std::string> QuantityHolder::gradients() const {
@@ -105,9 +91,7 @@ std::vector<std::string> QuantityHolder::gradients() const {
 }
 
 void QuantityHolder::set_gradients(const std::vector<std::string>& gradients) {
-    quantity_ = quantity_builder(quantity_)
-        .gradients(gradients_from_strings(gradients))
-        .build();
+    quantity_.set_gradients(gradients_from_strings(gradients));
 }
 
 torch::optional<std::string> QuantityHolder::description() const {
@@ -118,9 +102,7 @@ torch::optional<std::string> QuantityHolder::description() const {
 }
 
 void QuantityHolder::set_description(torch::optional<std::string> description) {
-    quantity_ = quantity_builder(quantity_)
-        .description(std::move(description).value_or(""))
-        .build();
+    quantity_.set_description(std::move(description).value_or(""));
 }
 
 std::string QuantityHolder::repr() const {
@@ -141,7 +123,7 @@ std::string QuantityHolder::repr() const {
     } else {
         result += "'" + quantity_.description() + "'";
     }
-    result += ")";
+    result += ')';
 
     return result;
 }
@@ -213,19 +195,6 @@ static metatomic::ModelCapabilities::DType dtype_from_string(const std::string& 
     }
 }
 
-/// Get a `metatomic::ModelCapabilities::Builder` initialized with all the data
-/// from `capabilities`, to create a modified copy of `capabilities`.
-static metatomic::ModelCapabilities::Builder capabilities_builder(const metatomic::ModelCapabilities& capabilities) {
-    auto builder = metatomic::ModelCapabilities::builder();
-    builder.atomic_types(capabilities.atomic_types())
-        .interaction_range(capabilities.interaction_range())
-        .length_unit(capabilities.length_unit())
-        .supported_devices(capabilities.supported_devices())
-        .dtype(capabilities.dtype())
-        .outputs(capabilities.outputs());
-    return builder;
-}
-
 ModelCapabilitiesHolder::ModelCapabilitiesHolder(
     const std::vector<int64_t>& atomic_types,
     double interaction_range,
@@ -257,9 +226,7 @@ std::vector<Quantity> ModelCapabilitiesHolder::outputs() const {
 }
 
 void ModelCapabilitiesHolder::set_outputs(const std::vector<Quantity>& outputs) {
-    capabilities_ = capabilities_builder(capabilities_)
-        .outputs(outputs_from_torch(outputs))
-        .build();
+    capabilities_.set_outputs(outputs_from_torch(outputs));
 }
 
 std::vector<int64_t> ModelCapabilitiesHolder::atomic_types() const {
@@ -268,21 +235,15 @@ std::vector<int64_t> ModelCapabilitiesHolder::atomic_types() const {
 }
 
 void ModelCapabilitiesHolder::set_atomic_types(const std::vector<int64_t>& atomic_types) {
-    capabilities_ = capabilities_builder(capabilities_)
-        .atomic_types(atomic_types_from_torch(atomic_types))
-        .build();
+    capabilities_.set_atomic_types(atomic_types_from_torch(atomic_types));
 }
 
 void ModelCapabilitiesHolder::set_interaction_range(double interaction_range) {
-    capabilities_ = capabilities_builder(capabilities_)
-        .interaction_range(interaction_range)
-        .build();
+    capabilities_.set_interaction_range(interaction_range);
 }
 
 void ModelCapabilitiesHolder::set_length_unit(std::string length_unit) {
-    capabilities_ = capabilities_builder(capabilities_)
-        .length_unit(std::move(length_unit))
-        .build();
+    capabilities_.set_length_unit(std::move(length_unit));
 }
 
 std::vector<std::string> ModelCapabilitiesHolder::supported_devices() const {
@@ -294,9 +255,7 @@ std::vector<std::string> ModelCapabilitiesHolder::supported_devices() const {
 }
 
 void ModelCapabilitiesHolder::set_supported_devices(const std::vector<std::string>& supported_devices) {
-    capabilities_ = capabilities_builder(capabilities_)
-        .supported_devices(devices_from_strings(supported_devices))
-        .build();
+    capabilities_.set_supported_devices(devices_from_strings(supported_devices));
 }
 
 std::string ModelCapabilitiesHolder::dtype() const {
@@ -304,9 +263,7 @@ std::string ModelCapabilitiesHolder::dtype() const {
 }
 
 void ModelCapabilitiesHolder::set_dtype(const std::string& dtype) {
-    capabilities_ = capabilities_builder(capabilities_)
-        .dtype(dtype_from_string(dtype))
-        .build();
+    capabilities_.set_dtype(dtype_from_string(dtype));
 }
 
 std::string ModelCapabilitiesHolder::repr() const {
@@ -375,18 +332,6 @@ ModelCapabilities ModelCapabilitiesHolder::from_json(std::string_view json) {
 }
 
 /******************************************************************************/
-
-/// Get a `metatomic::ModelMetadata::Builder` initialized with all the data
-/// from `metadata`, to create a modified copy of `metadata`.
-static metatomic::ModelMetadata::Builder metadata_builder(const metatomic::ModelMetadata& metadata) {
-    auto builder = metatomic::ModelMetadata::builder();
-    builder.name(metadata.name())
-        .description(metadata.description())
-        .authors(metadata.authors())
-        .references(metadata.references())
-        .extra(metadata.extra());
-    return builder;
-}
 
 static void validate_authors(const std::vector<std::string>& authors) {
     for (const auto& author: authors) {
@@ -465,16 +410,16 @@ ModelMetadataHolder::ModelMetadataHolder(metatomic::ModelMetadata metadata):
 }
 
 void ModelMetadataHolder::set_name(std::string name) {
-    metadata_ = metadata_builder(metadata_).name(std::move(name)).build();
+    metadata_.set_name(std::move(name));
 }
 
 void ModelMetadataHolder::set_description(std::string description) {
-    metadata_ = metadata_builder(metadata_).description(std::move(description)).build();
+    metadata_.set_description(std::move(description));
 }
 
 void ModelMetadataHolder::set_authors(std::vector<std::string> authors) {
     validate_authors(authors);
-    metadata_ = metadata_builder(metadata_).authors(std::move(authors)).build();
+    metadata_.set_authors(std::move(authors));
 }
 
 torch::Dict<std::string, std::vector<std::string>> ModelMetadataHolder::references() const {
@@ -488,9 +433,7 @@ torch::Dict<std::string, std::vector<std::string>> ModelMetadataHolder::referenc
 }
 
 void ModelMetadataHolder::set_references(torch::Dict<std::string, std::vector<std::string>> references) {
-    metadata_ = metadata_builder(metadata_)
-        .references(references_from_torch(references))
-        .build();
+    metadata_.set_references(references_from_torch(references));
 }
 
 torch::Dict<std::string, std::string> ModelMetadataHolder::extra() const {
@@ -502,7 +445,7 @@ torch::Dict<std::string, std::string> ModelMetadataHolder::extra() const {
 }
 
 void ModelMetadataHolder::set_extra(torch::Dict<std::string, std::string> extra) {
-    metadata_ = metadata_builder(metadata_).extra(extra_from_torch(extra)).build();
+    metadata_.set_extra(extra_from_torch(extra));
 }
 
 std::string ModelMetadataHolder::print() const {
