@@ -125,6 +125,13 @@ set_target_properties(metatomic_torch PROPERTIES
 
 target_link_libraries(metatomic_torch PUBLIC torch metatensor_torch ${CMAKE_DL_LIBS})
 
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # libtorch keeps pointers into this library that are not cleaned up when it
+    # is unloaded, so mark it as never unloadable. The same is done at runtime
+    # on all platforms in `src/register.cpp`.
+    target_link_options(metatomic_torch PRIVATE "LINKER:-z,nodelete")
+endif()
+
 if (${Torch_VERSION} VERSION_GREATER_EQUAL 2.13)
     # Torch 2.13+ requires C++20
     target_compile_features(metatomic_torch PUBLIC cxx_std_20)
