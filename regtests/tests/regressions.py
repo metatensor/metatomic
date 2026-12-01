@@ -19,6 +19,7 @@ CASE_IDS = [os.path.basename(os.path.dirname(case)) for case in CASES]
 sys.path.append(ROOT)
 
 import metatomic_regtest  # noqa E401
+from metatomic_regtest import engine  # noqa E401
 
 
 # Models that LegacyModel refuses to load, in Python as well as in the metatomic-torch
@@ -124,11 +125,11 @@ def test_regression(case):
     message = LEGACY_MODEL_REFUSALS.get(os.path.basename(os.path.dirname(case)))
     if message is not None:
         with pytest.raises(metatomic.MetatomicError, match=message):
-            metatomic_regtest.load_model(input.model)
+            engine.load_model(input.model)
         return
 
-    model = metatomic_regtest.load_model(input.model)
-    outputs = metatomic_regtest.run_model(model, input)
+    model = engine.load_model(input.model)
+    outputs = engine.run_model(model, input)
     expected = metatomic_regtest.load_expected(input)
 
     for name in input.outputs:
