@@ -16,6 +16,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Removed
 -->
 
+## [Version 0.1.5](https://github.com/metatensor/metatomic/releases/tag/metatomic-ase-v0.1.5) - 2026-12-01
+
 ### Fixed
 
 - Systems periodic along some directions only (e.g. slabs) no longer use nvalchemi for the neighbor list calculation since they are not supported

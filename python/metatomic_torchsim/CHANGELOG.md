@@ -17,6 +17,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Removed
 -->
 
+## [Version 0.1.8](https://github.com/metatensor/metatomic/releases/tag/metatomic-torchsim-v0.1.8) - 2026-12-01
+
 ### Fixed
 
 - Systems periodic along some directions only (e.g. slabs) no longer use

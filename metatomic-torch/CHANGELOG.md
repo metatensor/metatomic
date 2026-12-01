@@ -16,23 +16,7 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 ### Removed
 -->
 
-### Changed
-
-- We now require at least Python 3.11
-- `DFTD3` evaluates the C6 interpolation once per atom pair and reuses it for
-  every periodic image of that pair. C6 depends only on the two atoms' types
-  and coordination numbers, so the result is unchanged and the cost no longer
-  grows with the number of neighbor-list entries.
-
-### Fixed
-
-- Fixed the exponential slowdown of the first model evaluations when
-  `WeightedSum.wrap` is called several times on the same model.
-- Fixed the first evaluations of a TorchScript-compiled `SymmetrizedModel`
-  taking minutes with small `batch_size`.
-- `SymmetrizedModel.wrap` now uses the dtype declared by the wrapped model, so
-  that wrapped float32 models without parameters accept float32 systems.
-
+## [Version 0.1.20](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.20) - 2026-12-01
 
 ### Added
 
@@ -43,8 +27,6 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
   the inversion with probability 1/2 if `include_inversion=True`.
 - `SymmetrizedModel` provides a `<name>/unsymmetrized` variant of every output,
   evaluating the wrapped model without averaging.
-- `SymmetrizedModel.wrap` can change the settings of a saved
-  `SymmetrizedModel`, by wrapping the model inside it again.
 - `SymmetrizedModel` can compute explicit `"positions"` and `"strain"`
   gradients of per-system averages such as `energy`, with memory bounded by
   `batch_size`. `SymmetrizedModel.wrap` declares these gradients for energy
@@ -67,10 +49,20 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 
 ### Changed
 
+- We now require at least Python 3.11
+- `DFTD3` evaluates the C6 interpolation once per atom pair, making the
+  calculation faster for perdiodic systems.
 - A `SymmetrizedModel` with `max_angular_momentum_grid=0` uses the identity as
   its only rotation, instead of the smallest Lebedev grid.
-- `SymmetrizedModel` evaluates the transformed copies of several input systems
-  in the same call to the wrapped model, up to `batch_size` copies per call.
+
+### Fixed
+
+- Fixed the exponential slowdown of the first model evaluations when
+  `WeightedSum.wrap` is called several times on the same model.
+- Fixed the first evaluations of a TorchScript-compiled `SymmetrizedModel`
+  taking minutes with small `batch_size`.
+- `SymmetrizedModel.wrap` now uses the dtype declared by the wrapped model, so
+  that wrapped float32 models without parameters accept float32 systems.
 
 ## [Version 0.1.19](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.19) - 2026-10-01
 

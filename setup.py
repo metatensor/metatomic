@@ -27,6 +27,5 @@ if __name__ == "__main__":
         extras_require["torchsim"] = "metatomic-torchsim"
 
     setup(
-        author=", ".join(open(os.path.join(ROOT, "AUTHORS")).read().splitlines()),
         extras_require=extras_require,
     )

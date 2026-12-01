@@ -1,8 +1,9 @@
 [project]
 name = "metatomic"
 version = "0.1.0"
-dynamic = ["authors", "optional-dependencies"]
+dynamic = ["optional-dependencies"]
 requires-python = ">=3.11"
+authors = [{name = "metatomic developers"}]
 
 readme = "README.md"
 license = "BSD-3-Clause"
