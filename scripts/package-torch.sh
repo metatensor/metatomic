@@ -19,7 +19,6 @@ mkdir "$TMP_DIR/$ARCHIVE_NAME"
 
 cp -r "$ROOT_DIR"/metatomic-torch/* "$TMP_DIR/$ARCHIVE_NAME/"
 cp "$ROOT_DIR/LICENSE" "$TMP_DIR/$ARCHIVE_NAME"
-cp "$ROOT_DIR/AUTHORS" "$TMP_DIR/$ARCHIVE_NAME"
 
 # Get the git version information, this is used when building the
 # code to change the version for development builds
