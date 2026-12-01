@@ -393,6 +393,7 @@ def generate(case: str) -> bool:
     import metatensor_torch as mts
 
     import metatomic_regtest as regtest
+    from metatomic_regtest import reference_engine
 
     directory = case_directory(case)
     input = regtest.load_input(os.path.join(directory, "input.json"))
@@ -404,8 +405,8 @@ def generate(case: str) -> bool:
             existing[name] = mts.load(path)
 
     print(f"+++++ {case}: running {input.model}")
-    model = regtest.load_model(input.model)
-    outputs = regtest.run_model(model, input)
+    model = reference_engine.load_model(input.model)
+    outputs = reference_engine.run_model(model, input)
 
     for name, output in input.outputs.items():
         path = os.path.join(directory, output["reference"])

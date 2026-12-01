@@ -4,13 +4,9 @@ with the metatomic-torch legacy plugin and runs them with the metatomic-core API
 an engine using the metatomic C or C++ API would.
 """
 
-import json
-import os
-from collections import namedtuple
 from typing import Dict, List
 
 import metatensor
-import metatensor_torch as mts
 import numpy as np
 import torch
 import vesin
@@ -19,57 +15,11 @@ from metatensor_torch import Labels, TensorBlock, TensorMap
 import metatomic
 from metatomic_torch.utils import legacy_plugin_path
 
+from .inputs import Input
 from .models import model_path
 
 
-Input = namedtuple(
-    "Input",
-    [
-        "path",
-        "directory",
-        "model",
-        "length_unit",
-        "systems",
-        "selected_atoms",
-        "outputs",
-    ],
-)
-
 STR_TO_DTYPE = {"float32": np.float32, "float64": np.float64}
-
-
-def load_input(reference: str) -> Input:
-    """
-    Read the system, requested outputs, and expected values of the outputs for the given
-    reference.
-    """
-    with open(reference) as fd:
-        data = json.load(fd)
-
-    selected_atoms = data.get("selected_atoms")
-    if selected_atoms is not None:
-        selected_atoms = metatensor.Labels(
-            ["system", "atom"], np.array(selected_atoms, dtype=np.int32)
-        )
-
-    return Input(
-        path=reference,
-        directory=os.path.dirname(reference),
-        model=data["model"],
-        length_unit=data["length_unit"],
-        systems=data["systems"],
-        selected_atoms=selected_atoms,
-        outputs=data["outputs"],
-    )
-
-
-def load_expected(input: Input) -> Dict[str, TensorMap]:
-    """Read the reference outputs stored next to the given input."""
-    expected = {}
-    for name, output in input.outputs.items():
-        expected[name] = mts.load(os.path.join(input.directory, output["reference"]))
-
-    return expected
 
 
 def load_model(reference: str) -> metatomic.BaseModel:
