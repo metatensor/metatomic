@@ -1399,6 +1399,21 @@ class SymmetrizedModel(nn.Module):
                 results[requested_name] = empty_results
 
         no_names: Dict[str, str] = {}
+        # the outputs, cosets, quadrature points, and gradients of the averaged and
+        # direct (unsymmetrized) groups, indexed by int(direct)
+        kind_names = [
+            [average_names, variance_names, character_projection_names],
+            [direct_names, no_names, no_names],
+        ]
+        kind_cosets = [n_cosets, 1]
+        kind_grid_points = [n_cosets * n_rotations, 1]
+        kind_gradient_parameters = [
+            average_gradient_parameters,
+            direct_gradient_parameters,
+        ]
+        # the blocks without samples in a whole model call, which give their keys
+        # to the results
+        empty_outputs: Dict[str, TensorMap] = {}
         check_o3_lambda = n_averaged_names != 0
         sums: Dict[int, _SystemSums] = {}
         group = 0
@@ -1518,6 +1533,18 @@ class SymmetrizedModel(nn.Module):
                         self.max_angular_momentum_target,
                         "max_angular_momentum_target",
                     )
+                empty_keys = raw_tensor.keys.difference(
+                    mts.drop_empty_blocks(raw_tensor).keys
+                )
+                if len(empty_keys) != 0 or len(raw_tensor.keys) == 0:
+                    empty = mts.detach(mts.filter_blocks(raw_tensor, empty_keys))
+                    if source_name in empty_outputs:
+                        empty = mts.join(
+                            [empty_outputs[source_name], empty],
+                            "samples",
+                            different_keys="union",
+                        )
+                    empty_outputs[source_name] = empty
             check_o3_lambda = False
 
             chunk_outputs: List[Dict[str, TensorMap]] = []
@@ -1528,13 +1555,19 @@ class SymmetrizedModel(nn.Module):
                 stop = chunk_stops[chunk_index]
                 outputs: Dict[str, TensorMap] = {}
                 for source_name in source_outputs:
-                    outputs[source_name] = raw_outputs[source_name]
+                    tensor = raw_outputs[source_name]
                     if len(chunk_groups) != 1:
-                        outputs[source_name] = _select_copies(
-                            outputs[source_name],
+                        tensor = _select_copies(
+                            tensor,
                             copy_offset,
                             copy_offset + stop - start,
                         )
+                    # the model can give empty blocks for the keys (e.g. atomic
+                    # types) of the other Systems of the call, which change from
+                    # one call to the next
+                    tensor = mts.drop_empty_blocks(tensor)
+                    if len(tensor.keys) != 0:
+                        outputs[source_name] = tensor
                 chunk_outputs.append(outputs)
                 copy_offset += stop - start
 
@@ -1550,13 +1583,10 @@ class SymmetrizedModel(nn.Module):
                 o3_weights: List[torch.Tensor] = []
                 for chunk_index, outputs in enumerate(chunk_outputs):
                     direct = group_direct[chunk_groups[chunk_index]]
-                    gradient_parameters = average_gradient_parameters
-                    chunk_n_cosets = n_cosets
-                    if direct:
-                        gradient_parameters = direct_gradient_parameters
-                        chunk_n_cosets = 1
                     backrotated: Dict[str, TensorMap] = {}
-                    for source_name in gradient_parameters:
+                    for source_name in kind_gradient_parameters[int(direct)]:
+                        if source_name not in outputs:
+                            continue
                         backrotated[source_name] = self._transform_back(
                             outputs[source_name],
                             chunk_improper[chunk_index],
@@ -1565,76 +1595,89 @@ class SymmetrizedModel(nn.Module):
                             direct,
                         )
                     backrotated_outputs.append(backrotated)
-                    o3_weights.append(chunk_weights[chunk_index] / chunk_n_cosets)
+                    o3_weights.append(
+                        chunk_weights[chunk_index] / kind_cosets[int(direct)]
+                    )
                 _accumulate_gradients(
                     backrotated_outputs, o3_weights, chunk_groups, sums
                 )
                 for outputs in chunk_outputs:
-                    for source_name in source_outputs:
+                    for source_name in outputs.keys():
                         outputs[source_name] = mts.detach(outputs[source_name])
 
             for chunk_index, group_index in enumerate(chunk_groups):
-                if group_direct[group_index]:
-                    self._accumulate(
-                        sums[group_index],
-                        chunk_outputs[chunk_index],
-                        group_systems[group_index],
-                        False,
-                        0,
-                        1,
-                        chunk_weights[chunk_index],
-                        1,
-                        direct_names,
-                        no_names,
-                        no_names,
-                        True,
-                    )
-                else:
-                    self._accumulate(
-                        sums[group_index],
-                        chunk_outputs[chunk_index],
-                        group_systems[group_index],
-                        chunk_improper[chunk_index],
-                        chunk_starts[chunk_index],
-                        chunk_stops[chunk_index],
-                        chunk_weights[chunk_index],
-                        n_cosets,
-                        average_names,
-                        variance_names,
-                        character_projection_names,
-                        False,
-                    )
+                direct = group_direct[group_index]
+                names = kind_names[int(direct)]
+                self._accumulate(
+                    sums[group_index],
+                    chunk_outputs[chunk_index],
+                    group_systems[group_index],
+                    chunk_improper[chunk_index],
+                    chunk_starts[chunk_index],
+                    chunk_stops[chunk_index],
+                    chunk_weights[chunk_index],
+                    kind_cosets[int(direct)],
+                    names[0],
+                    names[1],
+                    names[2],
+                    direct,
+                )
 
             # groups whose last operation was in this call are complete
             for group_index in chunk_groups:
                 completed = group_offsets[group_index + 1] <= call_stop
                 if completed and group_index in sums:
-                    if group_direct[group_index]:
-                        group_results = self._finalize(
-                            sums.pop(group_index),
-                            group_systems[group_index],
-                            1,
-                            direct_names,
-                            no_names,
-                            no_names,
-                            direct_gradient_parameters,
-                            work_dtype,
-                            work_device,
-                        )
-                    else:
-                        group_results = self._finalize(
-                            sums.pop(group_index),
-                            group_systems[group_index],
-                            n_cosets * n_rotations,
-                            average_names,
-                            variance_names,
-                            character_projection_names,
-                            average_gradient_parameters,
-                            work_dtype,
-                            work_device,
-                        )
+                    kind = int(group_direct[group_index])
+                    names = kind_names[kind]
+                    group_results = self._finalize(
+                        sums.pop(group_index),
+                        group_systems[group_index],
+                        kind_grid_points[kind],
+                        names[0],
+                        names[1],
+                        names[2],
+                        kind_gradient_parameters[kind],
+                        work_dtype,
+                        work_device,
+                    )
                     for requested_name, result in group_results.items():
                         results[requested_name].append(result)
+
+        # add to the results, as empty blocks, the keys no System has samples in
+        no_gradients: Dict[str, List[str]] = {}
+        weights = torch.ones(1, dtype=self._transformations.dtype, device=work_device)
+        strain = torch.eye(3, dtype=work_dtype, device=work_device)
+        for kind in range(2):
+            names = kind_names[kind]
+            empty_sums = _SystemSums(systems[0].positions, strain)
+            for coset in range(kind_cosets[kind]):
+                self._accumulate(
+                    empty_sums,
+                    empty_outputs,
+                    0,
+                    coset == 1,
+                    0,
+                    1,
+                    weights,
+                    kind_cosets[kind],
+                    names[0],
+                    names[1],
+                    names[2],
+                    kind == 1,
+                )
+            group_results = self._finalize(
+                empty_sums,
+                0,
+                kind_grid_points[kind],
+                names[0],
+                names[1],
+                names[2],
+                no_gradients,
+                work_dtype,
+                work_device,
+            )
+            for requested_name, result in group_results.items():
+                results[requested_name].append(result)
 
         return results
 
@@ -1783,6 +1826,8 @@ class SymmetrizedModel(nn.Module):
         """Compute the results of one System from its quadrature sums."""
         results: Dict[str, TensorMap] = {}
         for source_name, requested_name in average_names.items():
+            if source_name not in sums.average_references:
+                continue
             mean = mts.add(
                 sums.average_references[source_name],
                 sums.average_first_moments[source_name],
@@ -1804,6 +1849,8 @@ class SymmetrizedModel(nn.Module):
             )
 
         for source_name, requested_name in variance_names.items():
+            if source_name not in sums.variance_references:
+                continue
             variance = _variance_from_centered_moments(
                 sums.variance_first_moments[source_name],
                 sums.variance_second_moments[source_name],
@@ -1821,6 +1868,8 @@ class SymmetrizedModel(nn.Module):
             )
 
         for source_name, requested_name in character_projection_names.items():
+            if source_name not in sums.proper_character_coefficients:
+                continue
             projection = character_projection_tensormap_from_cosets(
                 sums.proper_character_coefficients[source_name],
                 sums.improper_character_coefficients[source_name],
