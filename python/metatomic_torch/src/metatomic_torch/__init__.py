@@ -102,6 +102,7 @@ else:
 from . import o3
 from ._legacy import (
     AtomisticModel,
+    LegacyModel,
     LegacyModelCapabilities,
     ModelEvaluationOptions,
     ModelInterface,
