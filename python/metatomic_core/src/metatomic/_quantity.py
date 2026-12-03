@@ -119,12 +119,15 @@ class Quantity:
         - ``positions`` for gradients with respect to positions, e.g. the forces
         - ``strain`` for gradients with respect to the strain, e.g. the stress tensor
 
+        Duplicated gradients are ignored, keeping the first occurrence.
+
         The returned list is a copy, assign to this property to change the gradients.
         """
         return list(self._gradients)
 
     @gradients.setter
     def gradients(self, value: Sequence[str]):
+        gradients = []
         for gradient in value:
             if not isinstance(gradient, str):
                 raise ValueError(
@@ -135,7 +138,10 @@ class Quantity:
                     f"gradient must be one of {list(_VALID_GRADIENTS)}, got {gradient}"
                 )
 
-        self._gradients = list(value)
+            if gradient not in gradients:
+                gradients.append(gradient)
+
+        self._gradients = gradients
 
     def to_dict(self) -> dict:
         """

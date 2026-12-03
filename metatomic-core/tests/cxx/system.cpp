@@ -19,7 +19,7 @@ static metatensor::TensorBlock pair_block() {
         {{0, 1, 0, 0, 0}}
     );
     auto components = std::vector<metatensor::Labels>{
-        metatensor::Labels({"xyz"}, {{0}, {1}, {2}})
+        metatensor::Labels({"xyz"}, {{0}, {1}, {2}}),
     };
     auto properties = metatensor::Labels({"distance"}, {{0}});
 
@@ -191,7 +191,7 @@ TEST_CASE("System pairs") {
     CHECK(known[1].cutoff() == 22.3);
     CHECK(known[1].full_list() == false);
     CHECK(known[1].strict() == true);
-    CHECK(known[1].requestors().size() == 0);
+    CHECK(known[1].requestors().empty());
 }
 
 TEST_CASE("System custom data") {

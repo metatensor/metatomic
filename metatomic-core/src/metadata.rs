@@ -669,7 +669,11 @@ impl<'a> TryFrom<&'a JsonValue> for ModelCapabilities {
             ));
         }
         for device in value["supported_devices"].members() {
-            supported_devices.push(Device::try_from(device)?);
+            let device = Device::try_from(device)?;
+            // ignore duplicates, keeping first-seen order
+            if !supported_devices.contains(&device) {
+                supported_devices.push(device);
+            }
         }
 
         let dtype = DType::try_from(&value["dtype"])?;
@@ -1001,6 +1005,18 @@ Please cite the following references when using this model:
             assert_eq!(parsed.length_unit, "Angstrom");
             assert_eq!(parsed.supported_devices.len(), 2);
             assert_eq!(parsed.dtype, DType::Float32);
+        }
+
+        #[test]
+        fn duplicated_supported_devices_are_ignored() {
+            let mut json: JsonValue = example().into();
+            json["supported_devices"] = json::array!["cuda", "cpu", "cuda"];
+
+            let parsed = ModelCapabilities::try_from(&json).unwrap();
+            assert_eq!(parsed.supported_devices, vec![
+                Device(dlpk::DLDeviceType::kDLCUDA),
+                Device(dlpk::DLDeviceType::kDLCPU),
+            ]);
         }
 
         #[test]
