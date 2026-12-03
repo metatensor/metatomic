@@ -16,6 +16,11 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 ### Removed
 -->
 
+### Changed
+
+- `DFTD3.wrap` adds the DFT-D3(BJ) references to the metadata of the wrapped
+  model, and mentions the dispersion cutoff in its description.
+
 ## [Version 0.1.20](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.20) - 2026-12-01
 
 ### Added

@@ -483,6 +483,53 @@ def test_dftd3_default_cutoffs_use_grimme(model):
     assert nls[0].cutoff == pytest.approx(50.0 * BOHR_IN_ANGSTROM)
 
 
+def test_dftd3_metadata():
+    """The wrapper keeps the metadata of the model, and adds the DFT-D3(BJ)
+    references and cutoff to it."""
+    model = AtomisticModel(
+        ZeroEnergyModel().eval(),
+        ModelMetadata(
+            name="base model",
+            description="A base model.",
+            authors=["Some One"],
+            references={"model": ["https://example.com/base-model"]},
+        ),
+        ModelCapabilities(
+            outputs={"energy": ModelOutput(sample_kind="system", unit="eV")},
+            atomic_types=[ATOMIC_NUMBER],
+            interaction_range=0.0,
+            length_unit="Angstrom",
+            supported_devices=["cpu"],
+            dtype="float64",
+        ),
+    )
+    damping_params = {"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}}
+
+    metadata = DFTD3.wrap(
+        model, damping_params=damping_params, cutoff=D3_CUTOFF
+    ).metadata()
+    assert metadata.name == "base model"
+    assert metadata.authors == ["Some One"]
+    assert metadata.description == (
+        "A base model. Includes a DFT-D3(BJ) dispersion correction, with a "
+        "5 Angstrom cutoff."
+    )
+    assert metadata.references == {
+        "model": ["https://example.com/base-model"],
+        "architecture": [
+            "DFT-D3: https://doi.org/10.1063/1.3382344",
+            "Becke-Johnson damping: https://doi.org/10.1002/jcc.21759",
+        ],
+        "implementation": ["simple-dftd3: https://doi.org/10.21105/joss.07169"],
+    }
+
+    # custom reference tables do not come from simple-dftd3
+    metadata = DFTD3.wrap(
+        model, d3_params=_d3_params(), damping_params=damping_params, cutoff=D3_CUTOFF
+    ).metadata()
+    assert "implementation" not in metadata.references
+
+
 def test_dftd3_selected_atoms(atoms, model):
     damping = {"a1": 0.4, "a2": 4.0, "s8": 1.0}
     wrapped = DFTD3.wrap(

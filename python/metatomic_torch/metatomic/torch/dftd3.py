@@ -8,6 +8,7 @@ from metatensor.torch import Labels, TensorBlock, TensorMap
 
 from . import (
     ModelCapabilities,
+    ModelMetadata,
     ModelOutput,
     NeighborListOptions,
     System,
@@ -25,6 +26,13 @@ _REQUIRED_DAMPING = ("a1", "a2", "s8")
 _D3_DISP_CUTOFF_BOHR = 50.0
 _D3_CN_CUTOFF_BOHR = 25.0
 _D3_PARAMETERS_NPZ = "dftd3_parameters.npz"
+
+# References to be added to the metadata
+_D3_ARCHITECTURE_REFERENCES = [
+    "DFT-D3: https://doi.org/10.1063/1.3382344",
+    "Becke-Johnson damping: https://doi.org/10.1002/jcc.21759",
+]
+_D3_TABLES_REFERENCE = "simple-dftd3: https://doi.org/10.21105/joss.07169"
 
 
 def _load_dftd3_parameters(
@@ -414,6 +422,10 @@ class DFTD3(torch.nn.Module):
         standard autograd path produces D3-corrected conservative forces
         and stress.
 
+        The metadata of ``model`` is kept, with the DFT-D3(BJ) references added
+        to its ``references`` and the dispersion cutoff mentioned in its
+        ``description``.
+
         :param model: see the documentation of :class:`DFTD3`
         :param damping_params: see the documentation of :class:`DFTD3`
         :param d3_params: see the documentation of :class:`DFTD3`
@@ -456,8 +468,32 @@ class DFTD3(torch.nn.Module):
             dtype=capabilities.dtype,
         )
 
+        metadata = model.metadata()
+        references = {key: list(value) for key, value in metadata.references.items()}
+        new_references = {"architecture": _D3_ARCHITECTURE_REFERENCES}
+        if d3_params is None:
+            new_references["implementation"] = [_D3_TABLES_REFERENCE]
+        for key, key_references in new_references.items():
+            existing = references.setdefault(key, [])
+            existing.extend(ref for ref in key_references if ref not in existing)
+
+        d3_description = (
+            "Includes a DFT-D3(BJ) dispersion correction, with a "
+            f"{wrapper._cutoff:g} {capabilities.length_unit} cutoff."
+        )
+        description = " ".join(
+            part for part in (metadata.description, d3_description) if part
+        )
+
+        new_metadata = ModelMetadata(
+            name=metadata.name,
+            description=description,
+            authors=metadata.authors,
+            references=references,
+            extra=metadata.extra,
+        )
         return AtomisticModel(
-            wrapper.eval(), model.metadata(), capabilities=new_capabilities
+            wrapper.eval(), new_metadata, capabilities=new_capabilities
         )
 
     @staticmethod
