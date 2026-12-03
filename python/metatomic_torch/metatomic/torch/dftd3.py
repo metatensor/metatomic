@@ -386,6 +386,16 @@ class DFTD3(torch.nn.Module):
                 f"length ({c6.shape[0]}), got {rcov.shape[0]} and {r4r2.shape[0]}"
             )
 
+        valid_c6_support = cn_ref >= 0.0
+        both_valid = (
+            valid_c6_support[:, None, :, None] & valid_c6_support[None, :, None, :]
+        )
+        if not torch.all(c6[both_valid] > 0.0):
+            raise ValueError(
+                "D3 table 'c6' must be positive for all pairs of valid CN reference "
+                "grid points, but some entries are non-positive"
+            )
+
     @staticmethod
     def wrap(
         model: AtomisticModel,
@@ -647,46 +657,19 @@ class DFTD3(torch.nn.Module):
         c6_ref_pairs = self._c6[z_i, z_j]  # (P, M, M)
 
         weighted_c6 = torch.bmm(w_i.unsqueeze(1), c6_ref_pairs).squeeze(1)
-        numerator = (weighted_c6 * w_j).sum(dim=1)
-
-        valid_reference = (c6_ref_pairs != 0.0).to(dtype=w_i.dtype)
-        valid_weight = torch.bmm(w_i.unsqueeze(1), valid_reference).squeeze(1)
-        denominator = (valid_weight * w_j).sum(dim=1)
-
-        small = torch.full_like(denominator, 1e-20)
-        has_reference = denominator > small
-        safe_denominator = torch.where(
-            has_reference, denominator, torch.ones_like(denominator)
-        )
-        zero = torch.zeros((), dtype=numerator.dtype, device=numerator.device)
-        c6_pairs = torch.where(has_reference, numerator / safe_denominator, zero)
+        c6_pairs = (weighted_c6 * w_j).sum(dim=1)
 
         if not compute_derivatives:
-            empty = torch.empty(0, dtype=numerator.dtype, device=numerator.device)
+            empty = torch.empty(0, dtype=c6_pairs.dtype, device=c6_pairs.device)
             return c6_pairs, empty, empty
 
         # Calculate the derivative
         dw_i = dweights_dcn[idx_i]
         dw_j = dweights_dcn[idx_j]
-        dnumerator_i = (
-            torch.bmm(dw_i.unsqueeze(1), c6_ref_pairs).squeeze(1) * w_j
-        ).sum(dim=1)
-        dnumerator_j = (weighted_c6 * dw_j).sum(dim=1)
-        ddenominator_i = (
-            torch.bmm(dw_i.unsqueeze(1), valid_reference).squeeze(1) * w_j
-        ).sum(dim=1)
-        ddenominator_j = (valid_weight * dw_j).sum(dim=1)
-
-        dc6_dcn_i = torch.where(
-            has_reference,
-            (dnumerator_i - c6_pairs * ddenominator_i) / safe_denominator,
-            zero,
+        dc6_dcn_i = (torch.bmm(dw_i.unsqueeze(1), c6_ref_pairs).squeeze(1) * w_j).sum(
+            dim=1
         )
-        dc6_dcn_j = torch.where(
-            has_reference,
-            (dnumerator_j - c6_pairs * ddenominator_j) / safe_denominator,
-            zero,
-        )
+        dc6_dcn_j = (weighted_c6 * dw_j).sum(dim=1)
         return c6_pairs, dc6_dcn_i, dc6_dcn_j
 
     def _excluded_pair_mask(
