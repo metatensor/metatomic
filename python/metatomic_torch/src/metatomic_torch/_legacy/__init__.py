@@ -37,6 +37,7 @@ else:
     pick_output = torch.ops.metatomic.pick_output
 
 
+from ._bridge import LegacyModel  # noqa: F401, E402
 from ._model import (  # noqa: F401
     AtomisticModel,
     ModelInterface,

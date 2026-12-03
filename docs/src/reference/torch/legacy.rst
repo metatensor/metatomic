@@ -14,6 +14,8 @@ but should no longer be used for new code.
 .. autoclass:: metatomic_torch.AtomisticModel
     :members:
 
+.. autoclass:: metatomic_torch.LegacyModel
+
 .. autoclass:: metatomic_torch.ModelEvaluationOptions
     :members:
 
@@ -42,8 +44,8 @@ Models exported with :py:class:`metatomic_torch.AtomisticModel` (typically
 ``.pt`` files) can be used by any engine using the metatomic C or C++ API
 through the ``metatomic-torch`` plugin, and executed with
 ``metatomic::execute_model`` or :c:func:`mta_execute_model`. The plugin behaves
-like the Python ``metatomic.LegacyModel``, and engines using it do not need to
-link to libtorch.
+like the Python :py:class:`metatomic_torch.LegacyModel`, and engines using it do
+not need to link to libtorch.
 
 The plugin is a shared library installed in
 ``<prefix>/libexec/metatomic/metatomic-torch-legacy-plugin.so`` (in ``<prefix>/bin``

@@ -14,19 +14,18 @@ import metatensor as mts
 import torch
 from metatensor._c_api import mts_labels_t
 
-from metatomic_torch import (
-    ModelOutput,
-    is_atomistic_model,
-    load_atomistic_model,
-    pick_device,
+from metatomic import (
+    ModelCapabilities,
+    ModelMetadata,
+    PairListOptions,
+    Quantity,
+    System,
+    TorchModel,
 )
-from metatomic_torch import System as TorchSystem
 
-from .._capabilities import ModelCapabilities
-from .._metadata import ModelMetadata
-from .._quantity import Quantity
-from .._system import PairListOptions, System
-from ._torch import TorchModel
+from .. import System as TorchSystem
+from . import ModelOutput, pick_device
+from ._model import is_atomistic_model, load_atomistic_model
 
 
 # legacy device names that are spelled differently in metatomic
@@ -52,8 +51,11 @@ class LegacyModel(TorchModel):
     .. code-block:: python
 
         import metatomic
+        import metatomic.torch
 
-        model = metatomic.LegacyModel("model.pt", extensions_directory="extensions/")
+        model = metatomic.torch.LegacyModel(
+            "model.pt", extensions_directory="extensions/"
+        )
         energy = metatomic.Quantity(
             name="energy", unit="eV", sample_kind="system", gradients=["positions"]
         )

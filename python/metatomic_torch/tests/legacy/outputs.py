@@ -14,7 +14,7 @@ from metatomic_torch import (
     System,
 )
 
-from ._tests_utils import torchscript_warning
+from .._tests_utils import torchscript_warning
 
 
 def test_sample_kind(capfd):

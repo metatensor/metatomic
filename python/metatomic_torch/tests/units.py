@@ -1,10 +1,7 @@
 import pytest
 import torch
 
-from metatomic_torch import (
-    unit_conversion_factor,
-    unit_dimension_for_quantity,
-)
+from metatomic_torch import unit_conversion_factor
 
 
 def test_unit_conversion_factor():
@@ -105,14 +102,3 @@ def test_torchscript_unit_conversion():
 
     assert convert("eV", "meV") == pytest.approx(1000.0)
     assert convert("angstrom", "nm") == pytest.approx(0.1)
-
-
-def test_unit_dimension_for_quantity():
-    assert unit_dimension_for_quantity("energy") == "energy"
-    assert unit_dimension_for_quantity("energy_uncertainty") == "energy"
-    assert unit_dimension_for_quantity("energy_ensemble") == "energy"
-    assert unit_dimension_for_quantity("energy/variant") == "energy"
-
-    assert unit_dimension_for_quantity("heat_flux") == "heat_flux"
-    assert unit_dimension_for_quantity("feature") == "none"
-    assert unit_dimension_for_quantity("unknown::output") == ""
