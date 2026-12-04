@@ -623,8 +623,21 @@ def test_dftd3_default_cutoffs_use_grimme(model):
 
 
 def test_dftd3_metadata():
-    """The wrapper keeps the metadata of the model, and adds the DFT-D3(BJ)
-    references and cutoff to it."""
+    """The wrapper keeps the metadata of the model, adds the DFT-D3(BJ) references
+    to it, and lists the corrected outputs and the cutoff in the descriptions."""
+    outputs = {
+        "energy": ModelOutput(
+            sample_kind="system", unit="eV", description="The energy."
+        ),
+        "energy/shifted": ModelOutput(
+            sample_kind="system", unit="eV", description="A shifted energy."
+        ),
+        "energy_ensemble": ModelOutput(sample_kind="system", unit="eV"),
+        "non_conservative_force": ModelOutput(sample_kind="atom", unit="eV/Angstrom"),
+        "non_conservative_stress": ModelOutput(
+            sample_kind="system", unit="eV/Angstrom^3", description="A stress."
+        ),
+    }
     model = AtomisticModel(
         ZeroEnergyModel().eval(),
         ModelMetadata(
@@ -634,7 +647,7 @@ def test_dftd3_metadata():
             references={"model": ["https://example.com/base-model"]},
         ),
         ModelCapabilities(
-            outputs={"energy": ModelOutput(sample_kind="system", unit="eV")},
+            outputs=outputs,
             atomic_types=[ATOMIC_NUMBER],
             interaction_range=0.0,
             length_unit="Angstrom",
@@ -642,16 +655,20 @@ def test_dftd3_metadata():
             dtype="float64",
         ),
     )
-    damping_params = {"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}}
+    damping = {"a1": 0.4, "a2": 4.0, "s8": 1.0}
 
-    metadata = DFTD3.wrap(
-        model, damping_params=damping_params, cutoff=D3_CUTOFF
-    ).metadata()
+    wrapped = DFTD3.wrap(
+        model,
+        damping_params={"energy": damping, "non_conservative_force": damping},
+        cutoff=D3_CUTOFF,
+    )
+    metadata = wrapped.metadata()
     assert metadata.name == "base model"
     assert metadata.authors == ["Some One"]
     assert metadata.description == (
-        "A base model. Includes a DFT-D3(BJ) dispersion correction, with a "
-        "5 Angstrom cutoff."
+        "A base model. The energy, energy_ensemble and non_conservative_force "
+        "outputs include a DFT-D3(BJ) dispersion correction, with a 5 Angstrom "
+        "cutoff."
     )
     assert metadata.references == {
         "model": ["https://example.com/base-model"],
@@ -662,10 +679,34 @@ def test_dftd3_metadata():
         "implementation": ["simple-dftd3: https://doi.org/10.21105/joss.07169"],
     }
 
-    # custom reference tables do not come from simple-dftd3
+    d3_output = "Includes a DFT-D3(BJ) dispersion correction."
+    expected_descriptions = {
+        "energy": f"The energy. {d3_output}",
+        "energy/shifted": "A shifted energy.",
+        "energy_ensemble": d3_output,
+        "non_conservative_force": d3_output,
+        "non_conservative_stress": "A stress.",
+    }
+    wrapped_outputs = wrapped.capabilities().outputs
+    for name, description in expected_descriptions.items():
+        assert wrapped_outputs[name].description == description
+    # the outputs of the wrapped model are not modified
+    model_outputs = model.capabilities().outputs
+    assert model_outputs["energy"].description == "The energy."
+    assert model_outputs["energy_ensemble"].description == ""
+
     metadata = DFTD3.wrap(
-        model, d3_params=_d3_params(), damping_params=damping_params, cutoff=D3_CUTOFF
+        model,
+        d3_params=_d3_params(),
+        damping_params={"energy/shifted": damping},
+        cutoff=D3_CUTOFF,
     ).metadata()
+    assert metadata.description == (
+        "A base model. The energy/shifted output includes a DFT-D3(BJ) dispersion "
+        "correction, with a 5 Angstrom cutoff."
+    )
+    # d3 parameters are custom, not from simple-dftd3, so the implementation reference
+    # is not added
     assert "implementation" not in metadata.references
 
 

@@ -33,6 +33,7 @@ _D3_ARCHITECTURE_REFERENCES = [
     "Becke-Johnson damping: https://doi.org/10.1002/jcc.21759",
 ]
 _D3_TABLES_REFERENCE = "simple-dftd3: https://doi.org/10.21105/joss.07169"
+_D3_OUTPUT_DESCRIPTION = "Includes a DFT-D3(BJ) dispersion correction."
 
 
 def _load_dftd3_parameters(
@@ -445,8 +446,9 @@ class DFTD3(torch.nn.Module):
         and stress.
 
         The metadata of ``model`` is kept, with the DFT-D3(BJ) references added
-        to its ``references`` and the dispersion cutoff mentioned in its
-        ``description``.
+        to its ``references``, and the corrected outputs and the dispersion
+        cutoff listed in its ``description``. The ``description`` of every
+        corrected output also mentions the correction.
 
         :param model: see the documentation of :class:`DFTD3`
         :param damping_params: see the documentation of :class:`DFTD3`
@@ -475,9 +477,24 @@ class DFTD3(torch.nn.Module):
         # ``AtomisticModel.capabilities()`` includes compatibility aliases for
         # deprecated output names. Keep only the names declared by the input
         # model; ``AtomisticModel`` will add aliases again if needed.
+        corrected_outputs = (
+            wrapper._energy_keys + wrapper._force_keys + wrapper._stress_keys
+        )
         declared_outputs = {}
         for name in model._model_capabilities_outputs_names:
-            declared_outputs[name] = capabilities.outputs[name]
+            output = capabilities.outputs[name]
+            if name in corrected_outputs:
+                # a new ModelOutput, since ``output`` is shared with ``model``
+                output = ModelOutput(
+                    quantity=output.quantity,
+                    unit=output.unit,
+                    sample_kind=output.sample_kind,
+                    explicit_gradients=output.explicit_gradients,
+                    description=output.description + " " + _D3_OUTPUT_DESCRIPTION
+                    if output.description
+                    else _D3_OUTPUT_DESCRIPTION,
+                )
+            declared_outputs[name] = output
 
         new_capabilities = ModelCapabilities(
             outputs=declared_outputs,
@@ -499,13 +516,27 @@ class DFTD3(torch.nn.Module):
             existing = references.setdefault(key, [])
             existing.extend(ref for ref in key_references if ref not in existing)
 
-        d3_description = (
-            "Includes a DFT-D3(BJ) dispersion correction, with a "
-            f"{wrapper._cutoff:g} {capabilities.length_unit} cutoff."
-        )
-        description = " ".join(
-            part for part in (metadata.description, d3_description) if part
-        )
+        # in the declaration order of the outputs. Outputs corrected under the alias
+        # of a deprecated name are not declared, and hence not listed
+        corrected_names = [
+            name for name in declared_outputs if name in corrected_outputs
+        ]
+        description = metadata.description
+        if len(corrected_names) > 0:
+            if len(corrected_names) == 1:
+                outputs_description = f"The {corrected_names[0]} output includes"
+            else:
+                outputs_description = (
+                    f"The {', '.join(corrected_names[:-1])} and "
+                    f"{corrected_names[-1]} outputs include"
+                )
+            d3_description = (
+                f"{outputs_description} a DFT-D3(BJ) dispersion correction, with a "
+                f"{wrapper._cutoff:g} {capabilities.length_unit} cutoff."
+            )
+            description = " ".join(
+                part for part in (description, d3_description) if part
+            )
 
         new_metadata = ModelMetadata(
             name=metadata.name,
