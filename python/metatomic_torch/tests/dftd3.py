@@ -162,32 +162,15 @@ def model_with_atomic_energy():
     )
 
 
-@pytest.fixture
-def model_with_energy_ensemble():
-    return AtomisticModel(
-        ZeroEnergyModel().eval(),
-        ModelMetadata(),
-        ModelCapabilities(
-            outputs={
-                "energy": ModelOutput(
-                    sample_kind="system", unit="eV", description="energy"
-                ),
-                "energy_ensemble": ModelOutput(
-                    sample_kind="system",
-                    unit="eV",
-                    description="energy ensemble",
-                ),
-            },
-            atomic_types=[ATOMIC_NUMBER],
-            interaction_range=0.0,
-            length_unit="Angstrom",
-            supported_devices=["cpu", "cuda"],
-            dtype="float64",
-        ),
-    )
+ENSEMBLE_SIZE = 4
 
 
 class ZeroEnergyModel(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        # TorchScript cannot read module-level globals
+        self.ensemble_size = ENSEMBLE_SIZE
+
     def forward(
         self,
         systems: List[System],
@@ -368,6 +351,77 @@ class ZeroEnergyModel(torch.nn.Module):
                 blocks = torch.jit.annotate(List[TensorBlock], [block])
                 results[name] = TensorMap(keys, blocks)
 
+            elif name == "energy_ensemble":
+                # members are constant offsets of the zero energy, with (zero)
+                # explicit gradients when they are requested
+                dtype = base_values.dtype
+                members = Labels(
+                    "energy",
+                    torch.arange(
+                        self.ensemble_size, dtype=torch.int64, device=device
+                    ).reshape(-1, 1),
+                )
+                offsets = 0.1 * torch.arange(
+                    self.ensemble_size, dtype=dtype, device=device
+                )
+                block = TensorBlock(
+                    values=base_values + offsets.reshape(1, -1),
+                    samples=system_labels,
+                    components=torch.jit.annotate(List[Labels], []),
+                    properties=members,
+                )
+                xyz = torch.arange(3, dtype=torch.int64, device=device).reshape(-1, 1)
+                gradients = outputs[name].explicit_gradients
+                if "positions" in gradients:
+                    samples = torch.jit.annotate(List[torch.Tensor], [])
+                    for system_i, system in enumerate(systems):
+                        n_atoms = system.positions.shape[0]
+                        system_column = torch.full(
+                            (n_atoms, 1), system_i, dtype=torch.int64, device=device
+                        )
+                        atom_column = torch.arange(
+                            n_atoms, dtype=torch.int64, device=device
+                        ).reshape(-1, 1)
+                        samples.append(
+                            torch.cat(
+                                [system_column, system_column, atom_column], dim=1
+                            )
+                        )
+                    sample_values = torch.cat(samples, dim=0)
+                    block.add_gradient(
+                        "positions",
+                        TensorBlock(
+                            values=torch.zeros(
+                                (sample_values.shape[0], 3, self.ensemble_size),
+                                dtype=dtype,
+                                device=device,
+                            ),
+                            samples=Labels(["sample", "system", "atom"], sample_values),
+                            components=[Labels("xyz", xyz)],
+                            properties=members,
+                        ),
+                    )
+                if "strain" in gradients:
+                    block.add_gradient(
+                        "strain",
+                        TensorBlock(
+                            values=torch.zeros(
+                                (len(systems), 3, 3, self.ensemble_size),
+                                dtype=dtype,
+                                device=device,
+                            ),
+                            samples=Labels(
+                                "sample",
+                                torch.arange(
+                                    len(systems), dtype=torch.int64, device=device
+                                ).reshape(-1, 1),
+                            ),
+                            components=[Labels("xyz_1", xyz), Labels("xyz_2", xyz)],
+                            properties=members,
+                        ),
+                    )
+                results[name] = TensorMap(keys, [block])
+
         return results
 
 
@@ -452,19 +506,104 @@ def _eval(
     return model(systems, options, check_consistency=True), system, strain
 
 
-def test_dftd3_warns_energy_ensemble_not_supported(model_with_energy_ensemble):
-    message = (
-        "DFTD3 does not currently support correcting 'energy_ensemble' outputs; "
-        "this output will be passed through unchanged."
+@pytest.fixture
+def model_with_energy_ensemble_gradients():
+    return AtomisticModel(
+        ZeroEnergyModel().eval(),
+        ModelMetadata(),
+        ModelCapabilities(
+            outputs={
+                "energy": ModelOutput(sample_kind="system", unit="eV"),
+                "energy_ensemble": ModelOutput(
+                    sample_kind="system",
+                    unit="eV",
+                    explicit_gradients=["positions", "strain"],
+                ),
+            },
+            atomic_types=[ATOMIC_NUMBER],
+            interaction_range=0.0,
+            length_unit="Angstrom",
+            supported_devices=["cpu"],
+            dtype="float64",
+        ),
     )
-    with pytest.warns(UserWarning, match=message):
-        DFTD3.wrap(
-            model_with_energy_ensemble,
-            d3_params=_d3_params(),
-            damping_params={"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
-            cutoff=D3_CUTOFF,
-            cn_cutoff=D3_CUTOFF,
+
+
+@pytest.mark.parametrize("periodic", [True, False])
+def test_dftd3_corrects_energy_ensemble(
+    atoms, model_with_energy_ensemble_gradients, periodic
+):
+    """Every member of the ensemble, and its explicit positions and strain
+    gradients, get the D3 correction of the energy."""
+    if not periodic:
+        atoms.pbc = False
+        atoms.cell = None
+    wrapped = DFTD3.wrap(
+        model_with_energy_ensemble_gradients,
+        d3_params=_d3_params(),
+        damping_params={"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
+        cutoff=D3_CUTOFF,
+        cn_cutoff=D3_CUTOFF,
+    )
+    outputs = {
+        "energy": ModelOutput(sample_kind="system", unit="eV"),
+        "energy_ensemble": ModelOutput(
+            sample_kind="system",
+            unit="eV",
+            explicit_gradients=["positions", "strain"],
+        ),
+    }
+    results, system, strain = _eval(
+        wrapped, atoms, outputs, positions_requires_grad=True, with_strain=True
+    )
+
+    # the D3 energy is the corrected energy, since the base energy is zero
+    d3_energy = results["energy"].block().values
+    d3_positions_gradient, d3_strain_gradient = torch.autograd.grad(
+        d3_energy.sum(), [system.positions, strain]
+    )
+    assert d3_energy.abs().item() > 0.0
+
+    ensemble = results["energy_ensemble"].block()
+    offsets = 0.1 * torch.arange(ENSEMBLE_SIZE, dtype=torch.float64)
+    torch.testing.assert_close(
+        ensemble.values.detach(), d3_energy.detach() + offsets.reshape(1, -1)
+    )
+
+    positions_gradient = ensemble.gradient("positions").values
+    strain_gradient = ensemble.gradient("strain").values
+    assert positions_gradient.shape == (len(atoms), 3, ENSEMBLE_SIZE)
+    assert strain_gradient.shape == (1, 3, 3, ENSEMBLE_SIZE)
+    for member in range(ENSEMBLE_SIZE):
+        torch.testing.assert_close(
+            positions_gradient[:, :, member], d3_positions_gradient
         )
+        torch.testing.assert_close(strain_gradient[0, :, :, member], d3_strain_gradient)
+
+
+def test_dftd3_rejects_explicit_gradients_with_selected_atoms(
+    atoms, model_with_energy_ensemble_gradients
+):
+    wrapped = DFTD3.wrap(
+        model_with_energy_ensemble_gradients,
+        d3_params=_d3_params(),
+        damping_params={"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
+        cutoff=D3_CUTOFF,
+        cn_cutoff=D3_CUTOFF,
+    )
+    outputs = {
+        "energy_ensemble": ModelOutput(
+            sample_kind="system", unit="eV", explicit_gradients=["positions"]
+        ),
+    }
+    selected_atoms = Labels(["system", "atom"], torch.tensor([[0, 0], [0, 1]]))
+
+    message = (
+        "DFTD3 does not support explicit gradients of corrected energies together "
+        "with selected_atoms"
+    )
+    with pytest.raises(NotImplementedError, match=message):
+        _eval(wrapped, atoms, outputs, selected_atoms=selected_atoms)
 
 
 def test_dftd3_default_cutoffs_use_grimme(model):
