@@ -538,10 +538,11 @@ def test_dftd3_corrects_energy_ensemble(
     if not periodic:
         atoms.pbc = False
         atoms.cell = None
+    damping = {"a1": 0.4, "a2": 4.0, "s8": 1.0}
     wrapped = DFTD3.wrap(
         model_with_energy_ensemble_gradients,
         d3_params=_d3_params(),
-        damping_params={"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
+        damping_params={"energy": damping, "energy_ensemble": damping},
         cutoff=D3_CUTOFF,
         cn_cutoff=D3_CUTOFF,
     )
@@ -587,7 +588,7 @@ def test_dftd3_rejects_explicit_gradients_with_selected_atoms(
     wrapped = DFTD3.wrap(
         model_with_energy_ensemble_gradients,
         d3_params=_d3_params(),
-        damping_params={"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
+        damping_params={"energy_ensemble": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
         cutoff=D3_CUTOFF,
         cn_cutoff=D3_CUTOFF,
     )
@@ -659,7 +660,11 @@ def test_dftd3_metadata():
 
     wrapped = DFTD3.wrap(
         model,
-        damping_params={"energy": damping, "non_conservative_force": damping},
+        damping_params={
+            "energy": damping,
+            "energy_ensemble": damping,
+            "non_conservative_force": damping,
+        },
         cutoff=D3_CUTOFF,
     )
     metadata = wrapped.metadata()
@@ -998,7 +1003,7 @@ def test_dftd3_non_conservative_save_and_reload(tmp_path, model, atoms):
         (
             {"not_an_energy_key": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
             r"DFTD3 damping_params key must be 'energy[/<variant>]', "
-            "'non_conservative_force[/<variant>]' or "
+            "'energy_ensemble[/<variant>]', 'non_conservative_force[/<variant>]' or "
             "'non_conservative_stress[/<variant>]', got 'not_an_energy_key'",
         ),
     ],
