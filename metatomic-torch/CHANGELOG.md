@@ -16,6 +16,11 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 ### Removed
 -->
 
+### Fixed
+
+- `SymmetrizedModel` works with models whose keys depend on the systems
+  evaluated together (e.g. one block per atomic type)
+
 ## [Version 0.1.20](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.20) - 2026-12-01
 
 ### Added
