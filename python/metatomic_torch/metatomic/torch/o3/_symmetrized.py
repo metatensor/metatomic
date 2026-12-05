@@ -1562,9 +1562,9 @@ class SymmetrizedModel(nn.Module):
                             copy_offset,
                             copy_offset + stop - start,
                         )
-                    # the model can give empty blocks for the keys (e.g. atomic
-                    # types) of the other Systems of the call, which change from
-                    # one call to the next
+                    # the keys can differ between Systems (e.g. one block per
+                    # atomic type), so each System only keeps the blocks with its
+                    # own samples
                     tensor = mts.drop_empty_blocks(tensor)
                     if len(tensor.keys) != 0:
                         outputs[source_name] = tensor
