@@ -332,7 +332,7 @@ class DFTD3(torch.nn.Module):
             cutoff=self._neighbor_cutoff,
             full_list=False,
             strict=True,
-            requestor="DFTD3",
+            requested_by=["DFTD3"],
         )
 
     def requested_neighbor_lists(self) -> List[PairListOptions]:

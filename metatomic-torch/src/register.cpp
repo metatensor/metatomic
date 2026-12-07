@@ -217,8 +217,36 @@ TORCH_LIBRARY(metatomic, m) {
 
     m.class_<PairListOptionsHolder>("NeighborListOptions")
         .def(
-            torch::init<double, bool, bool, std::string>(), DOCSTRING,
-            {torch::arg("cutoff"), torch::arg("full_list"), torch::arg("strict"), torch::arg("requestor") = ""}
+            torch::init([](
+                double cutoff,
+                bool full_list,
+                bool strict,
+                std::string requestor,
+                torch::optional<std::vector<std::string>> requested_by
+            ) {
+                auto options = torch::make_intrusive<PairListOptionsHolder>(
+                    cutoff,
+                    full_list,
+                    strict,
+                    requested_by.value_or(std::vector<std::string>{})
+                );
+
+                if (!requestor.empty()) {
+                    WARN_DEPRECATION_ONCE(
+                        "the `requestor` argument of `PairListOptions` is deprecated "
+                        "and will be removed in a future version, use `requested_by` instead"
+                    );
+                    options->add_request(std::move(requestor));
+                }
+
+                return options;
+            }), DOCSTRING, {
+                torch::arg("cutoff"),
+                torch::arg("full_list"),
+                torch::arg("strict") = true,
+                torch::arg("requestor") = "",
+                torch::arg("requested_by") = torch::nullopt,
+            }
         )
         .def_property("cutoff", &PairListOptionsHolder::cutoff)
         .def_property("length_unit", &PairListOptionsHolder::length_unit, &PairListOptionsHolder::set_length_unit)
@@ -227,10 +255,24 @@ TORCH_LIBRARY(metatomic, m) {
         )
         .def_property("full_list", &PairListOptionsHolder::full_list)
         .def_property("strict", &PairListOptionsHolder::strict)
-        .def("requestors", &PairListOptionsHolder::requestors)
-        .def("add_requestor", &PairListOptionsHolder::add_requestor, DOCSTRING,
-            {torch::arg("requestor")}
+        .def_property("requested_by", &PairListOptionsHolder::requested_by)
+        .def("add_request", &PairListOptionsHolder::add_request, DOCSTRING,
+            {torch::arg("request")}
         )
+        .def("requestors", [](const PairListOptions& self) {
+            WARN_DEPRECATION_ONCE(
+                "`PairListOptions.requestors()` is deprecated and will be removed "
+                "in a future version, use `PairListOptions.requested_by` instead"
+            );
+            return self->requested_by();
+        })
+        .def("add_requestor", [](const PairListOptions& self, std::string requestor) {
+            WARN_DEPRECATION_ONCE(
+                "`PairListOptions.add_requestor()` is deprecated and will be removed "
+                "in a future version, use `PairListOptions.add_request()` instead"
+            );
+            self->add_request(std::move(requestor));
+        }, DOCSTRING, {torch::arg("requestor")})
         .def("__repr__", &PairListOptionsHolder::repr)
         .def("__str__", &PairListOptionsHolder::str)
         .def("__eq__", static_cast<bool (*)(const PairListOptions&, const PairListOptions&)>(operator==))

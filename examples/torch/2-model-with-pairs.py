@@ -238,7 +238,7 @@ neighbor_shifts = pairs.samples.values[:, 2:]
 # You can also loop over all attached lists of a :py:class:`System` using
 # :py:meth:`System.known_neighbor_lists` to find a suitable one based on
 # :py:class:`PairListOptions` attributes like ``cutoff``, ``full_list``, and
-# ``requestors``.
+# ``requested_by``.
 
 
 # %%

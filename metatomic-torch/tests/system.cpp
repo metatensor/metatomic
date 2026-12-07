@@ -13,14 +13,14 @@ TEST_CASE("PairListOptions") {
         /*cutoff=*/ 3.5426,
         /*full_list=*/ true,
         /*strict=*/ true,
-        /*requestor=*/ "request"
+        /*requested_by=*/ std::vector<std::string>{"request"}
     );
-    options->add_requestor("another request");
+    options->add_request("another request");
 
     const auto* expected = R"({
     "cutoff": "0x400c573eab367a10",
     "full_list": true,
-    "requestors": [
+    "requested_by": [
         "request",
         "another request"
     ],
@@ -41,7 +41,7 @@ TEST_CASE("PairListOptions") {
     CHECK(options->cutoff() == 3.5426);
     CHECK(options->full_list() == false);
     CHECK(options->strict() == false);
-    CHECK(options->requestors() == std::vector<std::string>{"some request", "hello.world"});
+    CHECK(options->requested_by() == std::vector<std::string>{"some request", "hello.world"});
 
     // load from JSON
     std::string json = R"({
@@ -49,13 +49,13 @@ TEST_CASE("PairListOptions") {
     "full_list": false,
     "strict": true,
     "type": "metatomic_pair_list_options",
-    "requestors": ["foo"]
+    "requested_by": ["foo"]
 })";
     options = PairListOptionsHolder::from_json(json);
     CHECK(options->cutoff() == 3.5426);
     CHECK(options->full_list() == false);
     CHECK(options->strict() == true);
-    CHECK(options->requestors() == std::vector<std::string>{"foo"});
+    CHECK(options->requested_by() == std::vector<std::string>{"foo"});
 
     CHECK_THROWS_WITH(
         PairListOptionsHolder::from_json("{\"class\": \"nope\"}"),

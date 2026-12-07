@@ -1097,15 +1097,14 @@ class SymmetrizedModel(mts.learn.nn.Module):
         }
         wrapper._source_outputs = source_outputs
         # copy the options: constructing the AtomisticModel below mutates them by
-        # adding requestors and setting the length unit
+        # adding requests and setting the length unit
         for options in model.requested_neighbor_lists():
             copied_options = PairListOptions(
-                options.cutoff,
-                options.full_list,
-                options.strict,
+                cutoff=options.cutoff,
+                full_list=options.full_list,
+                strict=options.strict,
+                requested_by=options.requested_by,
             )
-            for requestor in options.requestors():
-                copied_options.add_requestor(requestor)
             wrapper._requested_pair_lists.append(copied_options)
         new_capabilities = LegacyModelCapabilities(
             outputs=outputs,

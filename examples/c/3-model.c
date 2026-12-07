@@ -323,7 +323,7 @@ static mta_status_t format_pair_options(double cutoff, char* buffer, size_t size
             " \"cutoff\": \"%s\","
             " \"full_list\": false,"
             " \"strict\": true,"
-            "\"requestors\": [\"lj-tutorial\"]"
+            "\"requested_by\": [\"lj-tutorial\"]"
         "}",
         cutoff_hex
     );

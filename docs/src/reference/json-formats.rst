@@ -24,7 +24,7 @@ list). This is used for example by :c:func:`mta_system_add_pairs`,
         "cutoff": "0x400c000000000000",
         "full_list": false,
         "strict": false,
-        "requestors": ["my-model"]
+        "requested_by": ["my-model"]
     }
 
 ``type``
@@ -48,7 +48,7 @@ list). This is used for example by :c:func:`mta_system_add_pairs`,
     the cutoff, if ``false``, it may also include some pairs slightly beyond the
     cutoff.
 
-``requestors``
+``requested_by``
     Optional array of strings identifying who requested this pair list. May be
     omitted, in which case it is treated as an empty list.
 

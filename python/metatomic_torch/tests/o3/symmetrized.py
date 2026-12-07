@@ -259,7 +259,7 @@ class _LinearModelWithRequirements(torch.nn.Module):
             2.5,
             False,
             True,
-            "linear model",
+            requested_by=["linear model"],
         )
 
     def requested_neighbor_lists(self) -> List[PairListOptions]:
@@ -2448,7 +2448,7 @@ class TestSymmetrizedModelWrap:
         base_path = tmp_path / "base-model.pt"
         base.save(base_path)
         loaded_base = load_atomistic_model(base_path)
-        base_requestors = set(loaded_base.requested_neighbor_lists()[0].requestors())
+        base_requested_by = set(loaded_base.requested_neighbor_lists()[0].requested_by)
 
         wrapped = SymmetrizedModel.wrap(
             loaded_base,
@@ -2461,8 +2461,8 @@ class TestSymmetrizedModelWrap:
             batch_size=5,
         )
         assert (
-            set(loaded_base.requested_neighbor_lists()[0].requestors())
-            == base_requestors
+            set(loaded_base.requested_neighbor_lists()[0].requested_by)
+            == base_requested_by
         )
 
         wrapped_path = tmp_path / "symmetrized-model.pt"
@@ -2484,7 +2484,7 @@ class TestSymmetrizedModelWrap:
         assert neighbor_options.cutoff == 2.5
         assert neighbor_options.full_list is False
         assert neighbor_options.strict is True
-        assert base_requestors.issubset(set(neighbor_options.requestors()))
+        assert base_requested_by.issubset(set(neighbor_options.requested_by))
 
         system = _system_with_linear_model_requirements(
             neighbor_options,

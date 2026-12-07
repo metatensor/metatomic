@@ -108,7 +108,7 @@ class PairListOptions:
         cutoff: float,
         full_list: bool,
         strict: bool = True,
-        requestors: Optional[Sequence[str]] = None,
+        requested_by: Optional[Sequence[str]] = None,
     ):
         """
         :param cutoff: spherical cutoff radius for this pair list, in the length unit of
@@ -117,13 +117,23 @@ class PairListOptions:
             ``i -> j`` and ``j -> i``) or a half list (containing only ``i -> j``)
         :param strict: does the list only contain pairs within the cutoff (``True``) or
             can it also contain pairs slightly beyond the cutoff (``False``)
-        :param requestors: list of strings describing who requested this pair list. More
-            requestors can be added later with :py:meth:`add_requestor`.
+        :param requested_by: list of strings describing who requested this pair list.
+            More requests can be added later with :py:meth:`add_request`.
         """
         self.cutoff = cutoff
         self.full_list = full_list
         self.strict = strict
-        self.requestors = [] if requestors is None else requestors
+
+        if requested_by is None:
+            requested_by = []
+        elif isinstance(requested_by, str):
+            raise TypeError(
+                "requested_by must be a sequence of strings, not a single string"
+            )
+
+        self._requested_by = []
+        for request in requested_by:
+            self.add_request(request)
 
     @property
     def cutoff(self) -> float:
@@ -166,35 +176,25 @@ class PairListOptions:
         self._strict = bool(value)
 
     @property
-    def requestors(self) -> list[str]:
+    def requested_by(self) -> list[str]:
         """
         List of strings describing who requested this pair list.
 
-        The returned list is a copy, use :py:meth:`add_requestor` to register a new
-        requestor.
+        The returned list is a copy, use :py:meth:`add_request` to register a new
+        request.
         """
-        return list(self._requestors)
+        return list(self._requested_by)
 
-    @requestors.setter
-    def requestors(self, value: Sequence[str]):
-        if isinstance(value, str):
-            raise TypeError(
-                "requestors must be a sequence of strings, not a single string"
-            )
-        self._requestors = []
-        for requestor in value:
-            self.add_requestor(requestor)
-
-    def add_requestor(self, requestor: str):
+    def add_request(self, request: str):
         """
-        Add ``requestor`` to the list of entities requesting this pair list. Empty
-        strings and duplicates are ignored.
+        Add ``request`` to the list of entities requesting this pair list (see
+        :py:attr:`requested_by`). Empty strings and duplicates are ignored.
 
-        :param requestor: string describing who is requesting this pair list
+        :param request: string describing who is requesting this pair list
         """
-        requestor = str(requestor)
-        if requestor != "" and requestor not in self._requestors:
-            self._requestors.append(requestor)
+        request = str(request)
+        if request != "" and request not in self._requested_by:
+            self._requested_by.append(request)
 
     def to_dict(self) -> dict:
         """
@@ -207,7 +207,7 @@ class PairListOptions:
             "cutoff": hex_from_f64(self.cutoff),
             "full_list": self.full_list,
             "strict": self.strict,
-            "requestors": self.requestors,
+            "requested_by": self.requested_by,
         }
 
     @classmethod
@@ -225,7 +225,7 @@ class PairListOptions:
                 "invalid JSON data for PairListOptions, expected an object"
             )
 
-        valid_keys = set(["type", "cutoff", "full_list", "strict", "requestors"])
+        valid_keys = set(["type", "cutoff", "full_list", "strict", "requested_by"])
         for key in data.keys():
             if key not in valid_keys:
                 raise ValueError(f"unexpected key '{key}' in JSON for PairListOptions")
@@ -252,17 +252,17 @@ class PairListOptions:
         if not isinstance(data.get("strict"), bool):
             raise ValueError("'strict' in JSON for PairListOptions must be a boolean")
 
-        requestors = []
-        if "requestors" in data:
-            requestors = _check_string_list(
-                data["requestors"], "'requestors' in JSON for PairListOptions"
+        requested_by = []
+        if "requested_by" in data:
+            requested_by = _check_string_list(
+                data["requested_by"], "'requested_by' in JSON for PairListOptions"
             )
 
         return cls(
             cutoff=cutoff,
             full_list=data["full_list"],
             strict=data["strict"],
-            requestors=requestors,
+            requested_by=requested_by,
         )
 
     def __repr__(self) -> str:
@@ -272,19 +272,19 @@ class PairListOptions:
         )
 
     def _comparison_key(self):
-        # the list of requestors is intentionally left out: two requests with
+        # the `requested_by` list is intentionally left out: two requests with
         # the same parameters can be fulfilled by the same pair list, whoever
         # asked for them
         return (self._cutoff, self._full_list, self._strict)
 
     # `PairListOptions` are compared by cutoff first, then `full_list` and
-    # finally `strict`; the list of requestors is ignored everywhere.
+    # finally `strict`; the `requested_by` list is ignored everywhere.
 
     def __eq__(self, other) -> bool:
         """
         Check if two :py:class:`PairListOptions` are equal.
 
-        The list of requestors is ignored when checking for equality.
+        The ``requested_by`` list is ignored when checking for equality.
         """
         if not isinstance(other, PairListOptions):
             return NotImplemented
@@ -294,7 +294,7 @@ class PairListOptions:
         """
         Check if two :py:class:`PairListOptions` are different.
 
-        The list of requestors is ignored when checking for equality.
+        The ``requested_by`` list is ignored when checking for equality.
         """
         if not isinstance(other, PairListOptions):
             return NotImplemented
