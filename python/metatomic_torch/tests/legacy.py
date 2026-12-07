@@ -237,9 +237,11 @@ def test_capabilities(atomistic):
 
 class DeprecatedNames(torch.nn.Module):
     """
-    Model using deprecated names for its outputs, and for the properties of the
-    forces, which are the positions (twice the positions for the "doubled" variant).
-    The features tell if they were requested as "feature" (1) or "features" (0).
+    Model declaring its outputs under deprecated names, and naming the properties of
+    its forces "non_conservative_forces", the deprecated name. The forces are the
+    positions, or twice the positions for the "doubled" variant. The value of the
+    features is 1 when the model is asked for "feature", and 0 when it is asked for
+    "features", so the test can check which name the model was asked for.
     """
 
     def forward(
@@ -305,15 +307,16 @@ def test_deprecated_output_names(capfd):
 
     model = LegacyModel(atomistic)
 
-    # outputs are declared under their current name only
+    # outputs are declared under their current name only, and per-atom outputs are
+    # also declared per system, since the legacy API allowed requesting both
     outputs = model.capabilities().outputs
-    assert [output.name for output in outputs] == [
-        "non_conservative_force",
-        "non_conservative_force",
-        "non_conservative_force/doubled",
-        "non_conservative_force/doubled",
-        "feature",
-        "feature",
+    assert [(output.name, output.sample_kind) for output in outputs] == [
+        ("non_conservative_force", "atom"),
+        ("non_conservative_force", "system"),
+        ("non_conservative_force/doubled", "atom"),
+        ("non_conservative_force/doubled", "system"),
+        ("feature", "atom"),
+        ("feature", "system"),
     ]
 
     positions = np.array([[0.0, 0.0, 0.0], [1.0, 0.5, 0.0], [0.2, 1.5, 0.3]])
