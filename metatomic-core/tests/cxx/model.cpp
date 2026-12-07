@@ -97,6 +97,13 @@ private:
 };
 
 TEST_CASE("BaseModel") {
+    // Any change here means the ABI will break and the new version will need to
+    // be a major version bump.
+    CHECK(sizeof(metatomic::BaseModel) == 24);
+    size_t base_size = sizeof(metatomic::BaseModel)  // base class
+                     + sizeof(mta_model_t);          // model_
+    CHECK(sizeof(metatomic::ExternalModel) == base_size + 16);
+
     auto model = std::make_unique<SimpleCppModel>(2.5);
 
     auto capabilities = model->capabilities();

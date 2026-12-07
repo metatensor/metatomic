@@ -1,9 +1,86 @@
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include <catch.hpp>
 
 #include "metatomic.hpp"
+
+using namespace metatomic;
+
+TEST_CASE("Metadata classes size") {
+    // Any change here means the ABI will break and the new version will need to
+    // be a major version bump.
+    //
+    // The size of standard library types is not the same with all
+    // implementations, so we compute the expected sizes from them.
+
+    size_t base_size = sizeof(double)                   // cutoff_
+                     + sizeof(std::vector<std::string>) // requested_by_
+                     + sizeof(bool)                     // full_list_
+                     + sizeof(bool);                    // strict_
+    CHECK(sizeof(PairListOptions) == base_size + 30);
+
+    base_size = sizeof(std::optional<double>)           // cutoff_
+              + sizeof(std::vector<std::string>)        // requested_by_
+              + sizeof(std::optional<bool>)             // full_list_
+              + sizeof(bool);                           // strict_
+    CHECK(sizeof(PairListOptions::Builder) == base_size + 29);
+
+    base_size = sizeof(std::vector<std::string>)        // model_
+              + sizeof(std::vector<std::string>)        // architecture_
+              + sizeof(std::vector<std::string>);       // implementation_
+    CHECK(sizeof(ModelMetadata::References) == base_size + 32);
+    CHECK(sizeof(ModelMetadata::References::Builder) == base_size + 32);
+
+    base_size = sizeof(std::string)                     // name_
+              + sizeof(std::vector<std::string>)        // authors_
+              + sizeof(std::string)                     // description_
+              + sizeof(ModelMetadata::References)       // references_
+              + sizeof(std::map<std::string, std::string>); // extra_
+    CHECK(sizeof(ModelMetadata) == base_size + 64);
+
+    base_size = sizeof(std::string)                         // name_
+              + sizeof(std::vector<std::string>)            // authors_
+              + sizeof(std::string)                         // description_
+              + sizeof(ModelMetadata::References::Builder)  // references_builder_
+              + sizeof(std::map<std::string, std::string>); // extra_
+    CHECK(sizeof(ModelMetadata::Builder) == base_size + 64);
+
+    base_size = sizeof(std::string)                     // name_
+              + sizeof(std::string)                     // unit_
+              + sizeof(std::vector<Gradients>)          // gradients_
+              + sizeof(std::string)                     // description_
+              + sizeof(SampleKind);                     // sample_kind_
+    CHECK(sizeof(Quantity) == base_size + 28);
+
+    base_size = sizeof(std::optional<std::string>)      // name_
+              + sizeof(std::optional<std::string>)      // unit_
+              + sizeof(std::optional<SampleKind>)       // sample_kind_
+              + sizeof(std::vector<Gradients>)          // gradients_
+              + sizeof(std::string);                    // description_
+    CHECK(sizeof(Quantity::Builder) == base_size + 32);
+
+    base_size = sizeof(std::vector<Quantity>)                   // outputs_
+              + sizeof(std::vector<int32_t>)                    // atomic_types_
+              + sizeof(double)                                  // interaction_range_
+              + sizeof(std::string)                             // length_unit_
+              + sizeof(std::vector<ModelCapabilities::Device>)  // supported_devices_
+              + sizeof(ModelCapabilities::DType);               // dtype_
+    CHECK(sizeof(ModelCapabilities) == base_size + 60);
+
+    base_size = sizeof(std::vector<Quantity>)                   // outputs_
+              + sizeof(std::optional<std::vector<int32_t>>)     // atomic_types_
+              + sizeof(std::optional<double>)                   // interaction_range_
+              + sizeof(std::optional<std::string>)              // length_unit_
+              + sizeof(std::optional<std::vector<ModelCapabilities::Device>>) // supported_devices_
+              + sizeof(std::optional<ModelCapabilities::DType>); // dtype_
+    CHECK(sizeof(ModelCapabilities::Builder) == base_size + 64);
+}
 
 TEST_CASE("JSON serialization C++ API") {
     SECTION("PairListOptions"){
@@ -11,7 +88,7 @@ TEST_CASE("JSON serialization C++ API") {
         std::string cutoff_hex = "0x4008000000000000";
 
         SECTION("Builder construction") {
-            auto p1 = metatomic::PairListOptions::builder()
+            auto p1 = PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
                 .strict(false)
@@ -29,7 +106,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["requested_by"][0] == "model1");
             CHECK(j["requested_by"][1] == "model2");
 
-            auto p2 = j.get<metatomic::PairListOptions>();
+            auto p2 = j.get<PairListOptions>();
             CHECK(p2.cutoff() == Approx(cutoff));
             CHECK(p2.full_list() == true);
             CHECK(p2.strict() == false);
@@ -39,7 +116,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("Builder with requested_by set as a list") {
-            auto p1 = metatomic::PairListOptions::builder()
+            auto p1 = PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
                 .strict(false)
@@ -56,7 +133,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["requested_by"][0] == "model1");
             CHECK(j["requested_by"][1] == "model2");
 
-            auto p2 = j.get<metatomic::PairListOptions>();
+            auto p2 = j.get<PairListOptions>();
             CHECK(p2.cutoff() == Approx(cutoff));
             CHECK(p2.full_list() == true);
             CHECK(p2.strict() == false);
@@ -67,28 +144,28 @@ TEST_CASE("JSON serialization C++ API") {
 
         SECTION("build() validates completeness") {
             CHECK_THROWS_WITH(
-                metatomic::PairListOptions::builder().build(),
+                PairListOptions::builder().build(),
                 Catch::Matchers::StartsWith("`cutoff` must be set before building PairListOptions")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::PairListOptions::builder().full_list(true).build(),
+                PairListOptions::builder().full_list(true).build(),
                 Catch::Matchers::StartsWith("`cutoff` must be set before building PairListOptions")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::PairListOptions::builder().cutoff(cutoff).build(),
+                PairListOptions::builder().cutoff(cutoff).build(),
                 Catch::Matchers::StartsWith("`full_list` must be set before building PairListOptions")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::PairListOptions::builder().cutoff(-1.0),
+                PairListOptions::builder().cutoff(-1.0),
                 Catch::Matchers::StartsWith("`cutoff` must be a finite positive number")
             );
         }
 
         SECTION("requested_by ignores empty strings and duplicates") {
-            auto p1 = metatomic::PairListOptions::builder()
+            auto p1 = PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
                 .add_request("model1")
@@ -107,7 +184,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["requested_by"][0] == "model1");
             CHECK(j["requested_by"][1] == "model2");
 
-            auto p2 = metatomic::PairListOptions::builder()
+            auto p2 = PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
                 .requested_by({"model1", "", "model2", "model1"})
@@ -119,7 +196,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("setters") {
-            auto p1 = metatomic::PairListOptions::builder()
+            auto p1 = PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
                 .build();
@@ -152,7 +229,7 @@ TEST_CASE("JSON serialization C++ API") {
 
     SECTION("References") {
         SECTION("Builder construction") {
-            auto r1 = metatomic::ModelMetadata::References::builder()
+            auto r1 = ModelMetadata::References::builder()
                 .model({"model ref 1", "model ref 2"})
                 .architecture({"architecture ref 1"})
                 .implementation({"implementation ref 1", "implementation ref 2"})
@@ -174,7 +251,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["implementation"][0] == "implementation ref 1");
             CHECK(j["implementation"][1] == "implementation ref 2");
 
-            auto r2 = j.get<metatomic::ModelMetadata::References>();
+            auto r2 = j.get<ModelMetadata::References>();
             CHECK(r2.model()[0] == "model ref 1");
             CHECK(r2.model()[1] == "model ref 2");
             CHECK(r2.architecture().size() == 1);
@@ -185,7 +262,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("Builder with no setters succeeds") {
-            auto r1 = metatomic::ModelMetadata::References::builder().build();
+            auto r1 = ModelMetadata::References::builder().build();
 
             CHECK(r1.model().empty());
             CHECK(r1.architecture().empty());
@@ -193,7 +270,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("Builder accumulates references") {
-            auto r1 = metatomic::ModelMetadata::References::builder()
+            auto r1 = ModelMetadata::References::builder()
                 .add_model("model ref 1")
                 .add_model("model ref 2")
                 .add_architecture("architecture ref 1")
@@ -211,7 +288,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("setters") {
-            auto r1 = metatomic::ModelMetadata::References::builder().build();
+            auto r1 = ModelMetadata::References::builder().build();
 
             r1.set_model({"model ref 1"});
             r1.set_architecture({"architecture ref 1", "architecture ref 2"});
@@ -235,7 +312,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("empty strings are ignored") {
-            auto r1 = metatomic::ModelMetadata::References::builder()
+            auto r1 = ModelMetadata::References::builder()
                 .model({"", "model ref", ""})
                 .add_architecture("")
                 .add_implementation("implementation ref")
@@ -266,11 +343,11 @@ TEST_CASE("JSON serialization C++ API") {
 
     SECTION("ModelMetadata") {
         auto create_example = []() {
-            return metatomic::ModelMetadata::builder()
+            return ModelMetadata::builder()
                 .name("test-model")
                 .authors({"Alice", "Bob"})
                 .description("A test model")
-                .references(metatomic::ModelMetadata::References::builder()
+                .references(ModelMetadata::References::builder()
                     .model({"doi:10.1234/test"})
                     .architecture({"doi:10.1234/arch"})
                     .implementation({"https://github.com/test"})
@@ -283,7 +360,7 @@ TEST_CASE("JSON serialization C++ API") {
         };
 
         auto create_example_accumulated = []() {
-            return metatomic::ModelMetadata::builder()
+            return ModelMetadata::builder()
                 .name("test-model")
                 .add_author("Alice")
                 .add_author("Bob")
@@ -313,7 +390,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["extra"]["key1"] == "value1");
             CHECK(j["extra"]["key2"] == "value2");
 
-            auto m2 = j.get<metatomic::ModelMetadata>();
+            auto m2 = j.get<ModelMetadata>();
             CHECK(m2.name() == m1.name());
             CHECK(m2.authors() == m1.authors());
             CHECK(m2.description() == m1.description());
@@ -340,7 +417,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["extra"]["key1"] == "value1");
             CHECK(j["extra"]["key2"] == "value2");
 
-            auto m2 = j.get<metatomic::ModelMetadata>();
+            auto m2 = j.get<ModelMetadata>();
             CHECK(m2.name() == m1.name());
             CHECK(m2.authors() == m1.authors());
             CHECK(m2.description() == m1.description());
@@ -355,7 +432,7 @@ TEST_CASE("JSON serialization C++ API") {
             nlohmann::json j = m1;
 
             CHECK_THROWS_WITH(
-                nlohmann::json("not an object").get<metatomic::ModelMetadata>(),
+                nlohmann::json("not an object").get<ModelMetadata>(),
                 Catch::Matchers::StartsWith("invalid JSON data for ModelMetadata, expected an object")
             );
 
@@ -363,7 +440,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["type"] = "something-else";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'type' in JSON for ModelMetadata must be 'metatomic_model_metadata'")
                 );
             }
@@ -372,7 +449,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy.erase("name");
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'name' in JSON for ModelMetadata must be a string")
                 );
             }
@@ -381,7 +458,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["name"] = 42;
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'name' in JSON for ModelMetadata must be a string")
                 );
             }
@@ -390,7 +467,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["authors"] = "Alice";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'authors' in JSON for ModelMetadata must be an array")
                 );
             }
@@ -399,7 +476,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["authors"] = {"Alice", 42};
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'authors' in JSON for ModelMetadata must be an array of strings")
                 );
             }
@@ -408,7 +485,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy.erase("description");
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'description' in JSON for ModelMetadata must be a string")
                 );
             }
@@ -417,7 +494,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["extra"] = "not-an-object";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'extra' in JSON for ModelMetadata must be an object")
                 );
             }
@@ -426,7 +503,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["extra"] = {{"key", 42}};
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("'extra' in JSON for ModelMetadata must be an object with string values")
                 );
             }
@@ -435,7 +512,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["references"] = "not-an-object";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelMetadata>(),
+                    j_copy.get<ModelMetadata>(),
                     Catch::Matchers::StartsWith("invalid JSON data for references in ModelMetadata, expected an object")
                 );
             }
@@ -471,7 +548,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("Builder with no setters succeeds") {
-            auto m1 = metatomic::ModelMetadata::builder().build();
+            auto m1 = ModelMetadata::builder().build();
 
             CHECK(m1.name().empty());
             CHECK(m1.authors().empty());
@@ -484,7 +561,7 @@ TEST_CASE("JSON serialization C++ API") {
 
         SECTION("add_reference validates section") {
             CHECK_THROWS_WITH(
-                metatomic::ModelMetadata::builder().add_reference("invalid", "ref"),
+                ModelMetadata::builder().add_reference("invalid", "ref"),
                 Catch::Matchers::StartsWith("reference section must be 'model', 'architecture', or 'implementation', got 'invalid'")
             );
         }
@@ -495,7 +572,7 @@ TEST_CASE("JSON serialization C++ API") {
             m1.set_name("new-name");
             m1.set_authors({"Charlie"});
             m1.set_description("new description");
-            m1.set_references(metatomic::ModelMetadata::References::builder()
+            m1.set_references(ModelMetadata::References::builder()
                 .add_model("doi:10.1234/new")
                 .build());
             m1.set_extra({{"key", "value"}});
@@ -513,7 +590,7 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("empty authors are ignored") {
-            auto m1 = metatomic::ModelMetadata::builder()
+            auto m1 = ModelMetadata::builder()
                 .authors({"", "Alice"})
                 .add_author("")
                 .add_author("Bob")
@@ -530,7 +607,7 @@ TEST_CASE("JSON serialization C++ API") {
             nlohmann::json j = m1;
             j["authors"] = {"Alice", ""};
             CHECK_THROWS_WITH(
-                j.get<metatomic::ModelMetadata>(),
+                j.get<ModelMetadata>(),
                 "author can not be empty string in ModelMetadata"
             );
         }
@@ -538,27 +615,27 @@ TEST_CASE("JSON serialization C++ API") {
 
     SECTION("DType") {
         SECTION("JSON roundtrip conversion") {
-            auto dtype1 = metatomic::ModelCapabilities::DType::Float32;
+            auto dtype1 = ModelCapabilities::DType::Float32;
             nlohmann::json j = dtype1;
             CHECK(j == "float32");
-            auto dtype2 = j.get<metatomic::ModelCapabilities::DType>();
-            CHECK(dtype2 == metatomic::ModelCapabilities::DType::Float32);
+            auto dtype2 = j.get<ModelCapabilities::DType>();
+            CHECK(dtype2 == ModelCapabilities::DType::Float32);
 
-            auto dtype3 = metatomic::ModelCapabilities::DType::Float64;
+            auto dtype3 = ModelCapabilities::DType::Float64;
             nlohmann::json j2 = dtype3;
             CHECK(j2 == "float64");
-            auto dtype4 = j2.get<metatomic::ModelCapabilities::DType>();
-            CHECK(dtype4 == metatomic::ModelCapabilities::DType::Float64);
+            auto dtype4 = j2.get<ModelCapabilities::DType>();
+            CHECK(dtype4 == ModelCapabilities::DType::Float64);
         }
 
         SECTION("Invalid JSON data") {
             CHECK_THROWS_WITH(
-                nlohmann::json(42).get<metatomic::ModelCapabilities::DType>(),
+                nlohmann::json(42).get<ModelCapabilities::DType>(),
                 Catch::Matchers::StartsWith("dtype in JSON for ModelCapabilities must be a string")
             );
 
             CHECK_THROWS_WITH(
-                nlohmann::json("float16").get<metatomic::ModelCapabilities::DType>(),
+                nlohmann::json("float16").get<ModelCapabilities::DType>(),
                 Catch::Matchers::StartsWith("invalid string for dtype in JSON for ModelCapabilities, expected 'float32' or 'float64'")
             );
         }
@@ -566,12 +643,12 @@ TEST_CASE("JSON serialization C++ API") {
 
     SECTION("Quantity") {
         SECTION("JSON roundtrip conversion with description") {
-            auto q1 = metatomic::Quantity::builder()
+            auto q1 = Quantity::builder()
                 .name("energy")
                 .unit("eV")
-                .sample_kind(metatomic::SampleKind::System)
+                .sample_kind(SampleKind::System)
                 .description("total energy of the system")
-                .gradients({metatomic::Gradients::Positions})
+                .gradients({Gradients::Positions})
                 .build();
 
             nlohmann::json j = q1;
@@ -585,7 +662,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["gradients"][0] == "positions");
             CHECK(j["sample_kind"] == "system");
 
-            auto q2 = j.get<metatomic::Quantity>();
+            auto q2 = j.get<Quantity>();
             CHECK(q2.name() == q1.name());
             CHECK(q2.unit() == q1.unit());
             CHECK(q2.description() == q1.description());
@@ -594,10 +671,10 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("JSON roundtrip conversion without description") {
-            auto q1 = metatomic::Quantity::builder()
+            auto q1 = Quantity::builder()
                 .name("charge")
                 .unit("e")
-                .sample_kind(metatomic::SampleKind::Atom)
+                .sample_kind(SampleKind::Atom)
                 .build();
 
             nlohmann::json j = q1;
@@ -610,7 +687,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["gradients"].empty());
             CHECK(j["sample_kind"] == "atom");
 
-            auto q2 = j.get<metatomic::Quantity>();
+            auto q2 = j.get<Quantity>();
             CHECK(q2.name() == q1.name());
             CHECK(q2.unit() == q1.unit());
             CHECK(q2.description().empty());
@@ -620,33 +697,33 @@ TEST_CASE("JSON serialization C++ API") {
 
         SECTION("build() validates completeness") {
             CHECK_THROWS_WITH(
-                metatomic::Quantity::builder().build(),
+                Quantity::builder().build(),
                 Catch::Matchers::StartsWith("`name` must be set before building Quantity")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::Quantity::builder().name("energy").build(),
+                Quantity::builder().name("energy").build(),
                 Catch::Matchers::StartsWith("`unit` must be set before building Quantity")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::Quantity::builder().name("energy").unit("eV").build(),
+                Quantity::builder().name("energy").unit("eV").build(),
                 Catch::Matchers::StartsWith("`sample_kind` must be set before building Quantity")
             );
         }
 
         SECTION("add gradients") {
-            auto q1 = metatomic::Quantity::builder()
+            auto q1 = Quantity::builder()
                 .name("energy")
                 .unit("eV")
-                .sample_kind(metatomic::SampleKind::System)
-                .add_gradient(metatomic::Gradients::Positions)
-                .add_gradient(metatomic::Gradients::Strain)
+                .sample_kind(SampleKind::System)
+                .add_gradient(Gradients::Positions)
+                .add_gradient(Gradients::Strain)
                 .build();
 
             CHECK(q1.gradients().size() == 2);
-            CHECK(q1.gradients()[0] == metatomic::Gradients::Positions);
-            CHECK(q1.gradients()[1] == metatomic::Gradients::Strain);
+            CHECK(q1.gradients()[0] == Gradients::Positions);
+            CHECK(q1.gradients()[1] == Gradients::Strain);
 
             nlohmann::json j = q1;
             CHECK(j["gradients"].size() == 2);
@@ -655,69 +732,69 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("setters") {
-            auto q1 = metatomic::Quantity::builder()
+            auto q1 = Quantity::builder()
                 .name("energy")
                 .unit("eV")
-                .sample_kind(metatomic::SampleKind::System)
+                .sample_kind(SampleKind::System)
                 .build();
 
             q1.set_name("charge");
             q1.set_unit("e");
             q1.set_description("atomic charges");
-            q1.set_gradients({metatomic::Gradients::Positions});
-            q1.set_sample_kind(metatomic::SampleKind::Atom);
+            q1.set_gradients({Gradients::Positions});
+            q1.set_sample_kind(SampleKind::Atom);
 
             CHECK(q1.name() == "charge");
             CHECK(q1.unit() == "e");
             CHECK(q1.description() == "atomic charges");
-            CHECK(q1.gradients() == std::vector<metatomic::Gradients>{metatomic::Gradients::Positions});
-            CHECK(q1.sample_kind() == metatomic::SampleKind::Atom);
+            CHECK(q1.gradients() == std::vector<Gradients>{Gradients::Positions});
+            CHECK(q1.sample_kind() == SampleKind::Atom);
 
-            q1.add_gradient(metatomic::Gradients::Strain);
-            CHECK(q1.gradients() == std::vector<metatomic::Gradients>{
-                metatomic::Gradients::Positions, metatomic::Gradients::Strain
+            q1.add_gradient(Gradients::Strain);
+            CHECK(q1.gradients() == std::vector<Gradients>{
+                Gradients::Positions, Gradients::Strain
             });
         }
 
         SECTION("duplicated gradients are ignored") {
-            auto q1 = metatomic::Quantity::builder()
+            auto q1 = Quantity::builder()
                 .name("energy")
                 .unit("eV")
-                .sample_kind(metatomic::SampleKind::System)
-                .gradients({metatomic::Gradients::Positions, metatomic::Gradients::Positions})
-                .add_gradient(metatomic::Gradients::Positions)
+                .sample_kind(SampleKind::System)
+                .gradients({Gradients::Positions, Gradients::Positions})
+                .add_gradient(Gradients::Positions)
                 .build();
-            CHECK(q1.gradients() == std::vector<metatomic::Gradients>{metatomic::Gradients::Positions});
+            CHECK(q1.gradients() == std::vector<Gradients>{Gradients::Positions});
 
-            q1.add_gradient(metatomic::Gradients::Strain);
-            q1.add_gradient(metatomic::Gradients::Positions);
-            CHECK(q1.gradients() == std::vector<metatomic::Gradients>{
-                metatomic::Gradients::Positions, metatomic::Gradients::Strain
+            q1.add_gradient(Gradients::Strain);
+            q1.add_gradient(Gradients::Positions);
+            CHECK(q1.gradients() == std::vector<Gradients>{
+                Gradients::Positions, Gradients::Strain
             });
 
             q1.set_gradients({
-                metatomic::Gradients::Strain,
-                metatomic::Gradients::Strain,
-                metatomic::Gradients::Positions,
+                Gradients::Strain,
+                Gradients::Strain,
+                Gradients::Positions,
             });
-            CHECK(q1.gradients() == std::vector<metatomic::Gradients>{
-                metatomic::Gradients::Strain, metatomic::Gradients::Positions
+            CHECK(q1.gradients() == std::vector<Gradients>{
+                Gradients::Strain, Gradients::Positions
             });
 
             nlohmann::json j = q1;
             j["gradients"] = {"strain", "positions", "strain"};
-            CHECK(j.get<metatomic::Quantity>().gradients() == std::vector<metatomic::Gradients>{
-                metatomic::Gradients::Strain, metatomic::Gradients::Positions
+            CHECK(j.get<Quantity>().gradients() == std::vector<Gradients>{
+                Gradients::Strain, Gradients::Positions
             });
         }
 
         SECTION("equality") {
             auto builder = [] {
-                auto builder = metatomic::Quantity::builder();
+                auto builder = Quantity::builder();
                 builder.name("energy")
                     .unit("eV")
-                    .sample_kind(metatomic::SampleKind::System)
-                    .gradients({metatomic::Gradients::Positions})
+                    .sample_kind(SampleKind::System)
+                    .gradients({Gradients::Positions})
                     .description("total energy");
                 return builder;
             };
@@ -728,8 +805,8 @@ TEST_CASE("JSON serialization C++ API") {
 
             CHECK(reference != builder().name("mtt::energy").build());
             CHECK(reference != builder().unit("kcal/mol").build());
-            CHECK(reference != builder().sample_kind(metatomic::SampleKind::Atom).build());
-            CHECK(reference != builder().add_gradient(metatomic::Gradients::Strain).build());
+            CHECK(reference != builder().sample_kind(SampleKind::Atom).build());
+            CHECK(reference != builder().add_gradient(Gradients::Strain).build());
             CHECK(reference != builder().description("").build());
         }
 
@@ -743,24 +820,24 @@ TEST_CASE("JSON serialization C++ API") {
                 {"sample_kind", "atom"},
             };
 
-            auto q = j.get<metatomic::Quantity>();
+            auto q = j.get<Quantity>();
             CHECK(q.name() == "charge");
             CHECK(q.unit() == "e");
             CHECK(q.description().empty());
             CHECK(q.gradients().empty());
-            CHECK(q.sample_kind() == metatomic::SampleKind::Atom);
+            CHECK(q.sample_kind() == SampleKind::Atom);
         }
 
         SECTION("Invalid JSON data") {
             CHECK_THROWS_WITH(
-                nlohmann::json("not an object").get<metatomic::Quantity>(),
+                nlohmann::json("not an object").get<Quantity>(),
                 Catch::Matchers::StartsWith("invalid JSON data for Quantity, expected an object")
             );
 
             {
                 nlohmann::json j = {{"type", "wrong-type"}};
                 CHECK_THROWS_WITH(
-                    j.get<metatomic::Quantity>(),
+                    j.get<Quantity>(),
                     Catch::Matchers::StartsWith("'type' in JSON for Quantity must be 'metatomic_quantity'")
                 );
             }
@@ -771,7 +848,7 @@ TEST_CASE("JSON serialization C++ API") {
                     {"name", 42},
                 };
                 CHECK_THROWS_WITH(
-                    j.get<metatomic::Quantity>(),
+                    j.get<Quantity>(),
                     Catch::Matchers::StartsWith("'name' in JSON for Quantity must be a string")
                 );
             }
@@ -784,7 +861,7 @@ TEST_CASE("JSON serialization C++ API") {
                     {"gradients", "positions"},
                 };
                 CHECK_THROWS_WITH(
-                    j.get<metatomic::Quantity>(),
+                    j.get<Quantity>(),
                     Catch::Matchers::StartsWith("'gradients' in JSON for Quantity must be an array")
                 );
             }
@@ -798,7 +875,7 @@ TEST_CASE("JSON serialization C++ API") {
                     {"sample_kind", "unknown"},
                 };
                 CHECK_THROWS_WITH(
-                    j.get<metatomic::Quantity>(),
+                    j.get<Quantity>(),
                     Catch::Matchers::StartsWith("'sample_kind' in JSON for Quantity must be 'atom', 'system' or 'atom_pair', got 'unknown'")
                 );
             }
@@ -807,55 +884,55 @@ TEST_CASE("JSON serialization C++ API") {
 
     SECTION("ModelCapabilities") {
         auto create_example = []() {
-            std::vector<metatomic::Quantity> outputs = {
-                metatomic::Quantity::builder()
+            std::vector<Quantity> outputs = {
+                Quantity::builder()
                     .name("energy")
                     .unit("eV")
-                    .sample_kind(metatomic::SampleKind::System)
+                    .sample_kind(SampleKind::System)
                     .description("total energy")
-                    .add_gradient(metatomic::Gradients::Positions)
+                    .add_gradient(Gradients::Positions)
                     .build(),
-                metatomic::Quantity::builder()
+                Quantity::builder()
                     .name("charge")
                     .unit("e")
-                    .sample_kind(metatomic::SampleKind::Atom)
+                    .sample_kind(SampleKind::Atom)
                     .build(),
             };
 
-            return metatomic::ModelCapabilities::builder()
+            return ModelCapabilities::builder()
                 .atomic_types({1, 6, 8})
                 .interaction_range(5.0)
                 .length_unit("Angstrom")
                 .supported_devices({
-                    metatomic::ModelCapabilities::Device::CPU,
-                    metatomic::ModelCapabilities::Device::CUDA,
+                    ModelCapabilities::Device::CPU,
+                    ModelCapabilities::Device::CUDA,
                 })
-                .dtype(metatomic::ModelCapabilities::DType::Float32)
+                .dtype(ModelCapabilities::DType::Float32)
                 .outputs(std::move(outputs))
                 .build();
         };
 
         auto create_example_accumulated = []() {
-            return metatomic::ModelCapabilities::builder()
+            return ModelCapabilities::builder()
                 .add_atomic_type(1)
                 .add_atomic_type(6)
                 .add_atomic_type(8)
                 .interaction_range(5.0)
                 .length_unit("Angstrom")
-                .add_supported_device(metatomic::ModelCapabilities::Device::CPU)
-                .add_supported_device(metatomic::ModelCapabilities::Device::CUDA)
-                .dtype(metatomic::ModelCapabilities::DType::Float32)
-                .add_output(metatomic::Quantity::builder()
+                .add_supported_device(ModelCapabilities::Device::CPU)
+                .add_supported_device(ModelCapabilities::Device::CUDA)
+                .dtype(ModelCapabilities::DType::Float32)
+                .add_output(Quantity::builder()
                     .name("energy")
                     .unit("eV")
-                    .sample_kind(metatomic::SampleKind::System)
+                    .sample_kind(SampleKind::System)
                     .description("total energy")
-                    .add_gradient(metatomic::Gradients::Positions)
+                    .add_gradient(Gradients::Positions)
                     .build())
-                .add_output(metatomic::Quantity::builder()
+                .add_output(Quantity::builder()
                     .name("charge")
                     .unit("e")
-                    .sample_kind(metatomic::SampleKind::Atom)
+                    .sample_kind(SampleKind::Atom)
                     .build())
                 .build();
         };
@@ -882,7 +959,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["supported_devices"][1] == "cuda");
             CHECK(j["dtype"] == "float32");
 
-            auto c2 = j.get<metatomic::ModelCapabilities>();
+            auto c2 = j.get<ModelCapabilities>();
             CHECK(c2.outputs().size() == c1.outputs().size());
             CHECK(c2.outputs()[0].name() == c1.outputs()[0].name());
             CHECK(c2.outputs()[1].name() == c1.outputs()[1].name());
@@ -915,7 +992,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["supported_devices"][1] == "cuda");
             CHECK(j["dtype"] == "float32");
 
-            auto c2 = j.get<metatomic::ModelCapabilities>();
+            auto c2 = j.get<ModelCapabilities>();
             CHECK(c2.outputs().size() == c1.outputs().size());
             CHECK(c2.outputs()[0].name() == c1.outputs()[0].name());
             CHECK(c2.outputs()[1].name() == c1.outputs()[1].name());
@@ -933,7 +1010,7 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK_FALSE(reference != create_example());
 
             auto builder = [&] {
-                auto builder = metatomic::ModelCapabilities::builder();
+                auto builder = ModelCapabilities::builder();
                 builder.atomic_types(reference.atomic_types())
                     .interaction_range(reference.interaction_range())
                     .length_unit(reference.length_unit())
@@ -948,77 +1025,77 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(reference != builder().add_atomic_type(16).build());
             CHECK(reference != builder().interaction_range(6.0).build());
             CHECK(reference != builder().length_unit("nm").build());
-            CHECK(reference != builder().add_supported_device(metatomic::ModelCapabilities::Device::Metal).build());
-            CHECK(reference != builder().dtype(metatomic::ModelCapabilities::DType::Float64).build());
+            CHECK(reference != builder().add_supported_device(ModelCapabilities::Device::Metal).build());
+            CHECK(reference != builder().dtype(ModelCapabilities::DType::Float64).build());
         }
 
         SECTION("JSON roundtrip conversion with infinite interaction_range") {
-            auto c1 = metatomic::ModelCapabilities::builder()
+            auto c1 = ModelCapabilities::builder()
                 .atomic_types({1})
                 .interaction_range(std::numeric_limits<double>::infinity())
                 .length_unit("Angstrom")
-                .supported_devices({metatomic::ModelCapabilities::Device::CPU})
-                .dtype(metatomic::ModelCapabilities::DType::Float64)
+                .supported_devices({ModelCapabilities::Device::CPU})
+                .dtype(ModelCapabilities::DType::Float64)
                 .build();
 
             nlohmann::json j = c1;
             CHECK(j["interaction_range"] == "0x7ff0000000000000");
 
-            auto c2 = j.get<metatomic::ModelCapabilities>();
+            auto c2 = j.get<ModelCapabilities>();
             CHECK(std::isinf(c2.interaction_range()));
         }
 
         SECTION("build() validates completeness") {
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder().build(),
+                ModelCapabilities::builder().build(),
                 Catch::Matchers::StartsWith("`atomic_types` must be set before building ModelCapabilities")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder().atomic_types({1}).build(),
+                ModelCapabilities::builder().atomic_types({1}).build(),
                 Catch::Matchers::StartsWith("`interaction_range` must be set before building ModelCapabilities")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder()
+                ModelCapabilities::builder()
                     .atomic_types({1}).interaction_range(5.0).build(),
                 Catch::Matchers::StartsWith("`length_unit` must be set before building ModelCapabilities")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder()
+                ModelCapabilities::builder()
                     .atomic_types({1}).interaction_range(5.0).length_unit("Angstrom").build(),
                 Catch::Matchers::StartsWith("`supported_devices` must be set before building ModelCapabilities")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder()
+                ModelCapabilities::builder()
                     .atomic_types({1}).interaction_range(5.0).length_unit("Angstrom")
-                    .supported_devices({metatomic::ModelCapabilities::Device::CPU}).build(),
+                    .supported_devices({ModelCapabilities::Device::CPU}).build(),
                 Catch::Matchers::StartsWith("`dtype` must be set before building ModelCapabilities")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder().interaction_range(-1.0),
+                ModelCapabilities::builder().interaction_range(-1.0),
                 Catch::Matchers::StartsWith("`interaction_range` must be non-negative")
             );
 
             CHECK_THROWS_WITH(
-                metatomic::ModelCapabilities::builder().interaction_range(std::nan("")),
+                ModelCapabilities::builder().interaction_range(std::nan("")),
                 Catch::Matchers::StartsWith("`interaction_range` must be non-negative")
             );
         }
 
         SECTION("setters") {
-            using Device = metatomic::ModelCapabilities::Device;
-            using DType = metatomic::ModelCapabilities::DType;
+            using Device = ModelCapabilities::Device;
+            using DType = ModelCapabilities::DType;
 
             auto c1 = create_example();
 
-            auto energy = metatomic::Quantity::builder()
+            auto energy = Quantity::builder()
                 .name("energy")
                 .unit("eV")
-                .sample_kind(metatomic::SampleKind::System)
+                .sample_kind(SampleKind::System)
                 .build();
             c1.set_outputs({energy});
             c1.set_atomic_types({6, 8});
@@ -1027,20 +1104,20 @@ TEST_CASE("JSON serialization C++ API") {
             c1.set_supported_devices({Device::Metal});
             c1.set_dtype(DType::Float64);
 
-            CHECK(c1.outputs() == std::vector<metatomic::Quantity>{energy});
+            CHECK(c1.outputs() == std::vector<Quantity>{energy});
             CHECK(c1.atomic_types() == std::vector<int32_t>{6, 8});
             CHECK(std::isinf(c1.interaction_range()));
             CHECK(c1.length_unit() == "nm");
             CHECK(c1.supported_devices() == std::vector<Device>{Device::Metal});
             CHECK(c1.dtype() == DType::Float64);
 
-            auto charge = metatomic::Quantity::builder()
+            auto charge = Quantity::builder()
                 .name("charge")
                 .unit("e")
-                .sample_kind(metatomic::SampleKind::Atom)
+                .sample_kind(SampleKind::Atom)
                 .build();
             c1.add_output(charge);
-            CHECK(c1.outputs() == std::vector<metatomic::Quantity>{energy, charge});
+            CHECK(c1.outputs() == std::vector<Quantity>{energy, charge});
 
             c1.add_supported_device(Device::CPU);
             CHECK(c1.supported_devices() == std::vector<Device>{Device::Metal, Device::CPU});
@@ -1057,16 +1134,16 @@ TEST_CASE("JSON serialization C++ API") {
         }
 
         SECTION("duplicated supported devices are ignored") {
-            using Device = metatomic::ModelCapabilities::Device;
+            using Device = ModelCapabilities::Device;
 
-            auto c1 = metatomic::ModelCapabilities::builder()
+            auto c1 = ModelCapabilities::builder()
                 .atomic_types({1})
                 .interaction_range(5.0)
                 .length_unit("Angstrom")
                 .supported_devices({Device::CUDA, Device::CUDA})
                 .add_supported_device(Device::CPU)
                 .add_supported_device(Device::CUDA)
-                .dtype(metatomic::ModelCapabilities::DType::Float32)
+                .dtype(ModelCapabilities::DType::Float32)
                 .build();
             CHECK(c1.supported_devices() == std::vector<Device>{Device::CUDA, Device::CPU});
 
@@ -1078,7 +1155,7 @@ TEST_CASE("JSON serialization C++ API") {
 
             nlohmann::json j = c1;
             j["supported_devices"] = {"cpu", "cpu", "metal"};
-            CHECK(j.get<metatomic::ModelCapabilities>().supported_devices() == std::vector<Device>{Device::CPU, Device::Metal});
+            CHECK(j.get<ModelCapabilities>().supported_devices() == std::vector<Device>{Device::CPU, Device::Metal});
         }
 
         SECTION("Invalid JSON data") {
@@ -1086,7 +1163,7 @@ TEST_CASE("JSON serialization C++ API") {
             nlohmann::json j = c1;
 
             CHECK_THROWS_WITH(
-                nlohmann::json("not an object").get<metatomic::ModelCapabilities>(),
+                nlohmann::json("not an object").get<ModelCapabilities>(),
                 Catch::Matchers::StartsWith("invalid JSON data for ModelCapabilities, expected an object")
             );
 
@@ -1094,7 +1171,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["type"] = "something-else";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'type' in JSON for ModelCapabilities must be 'metatomic_model_capabilities'")
                 );
             }
@@ -1103,7 +1180,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["outputs"] = "energy";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'outputs' in JSON for ModelCapabilities must be an array")
                 );
             }
@@ -1112,7 +1189,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["atomic_types"] = "1";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'atomic_types' in JSON for ModelCapabilities must be an array")
                 );
             }
@@ -1121,7 +1198,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["atomic_types"] = {1, "x"};
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'atomic_types' in JSON for ModelCapabilities must be an array of 32-bit integers")
                 );
             }
@@ -1133,7 +1210,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["atomic_types"] = nlohmann::json::parse(atomic_types);
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'atomic_types' in JSON for ModelCapabilities must be an array of 32-bit integers")
                 );
             }
@@ -1141,7 +1218,7 @@ TEST_CASE("JSON serialization C++ API") {
             {
                 auto j_copy = j;
                 j_copy["atomic_types"] = nlohmann::json::parse("[2147483647, -2147483648]");
-                auto c2 = j_copy.get<metatomic::ModelCapabilities>();
+                auto c2 = j_copy.get<ModelCapabilities>();
                 CHECK(c2.atomic_types() == std::vector<int32_t>{
                     std::numeric_limits<int32_t>::max(),
                     std::numeric_limits<int32_t>::min(),
@@ -1152,7 +1229,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy.erase("interaction_range");
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'interaction_range' in JSON for ModelCapabilities must be a hex-encoded string")
                 );
             }
@@ -1161,7 +1238,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["interaction_range"] = 5.0;
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'interaction_range' in JSON for ModelCapabilities must be a hex-encoded string")
                 );
             }
@@ -1170,7 +1247,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["interaction_range"] = "not-hex";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'interaction_range' in JSON for ModelCapabilities must be a hex-encoded string")
                 );
             }
@@ -1180,7 +1257,7 @@ TEST_CASE("JSON serialization C++ API") {
                 // -1.0
                 j_copy["interaction_range"] = "0xbff0000000000000";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'interaction_range' in JSON for ModelCapabilities must be non-negative")
                 );
             }
@@ -1190,7 +1267,7 @@ TEST_CASE("JSON serialization C++ API") {
                 // NaN
                 j_copy["interaction_range"] = "0x7ff8000000000000";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'interaction_range' in JSON for ModelCapabilities must be non-negative")
                 );
             }
@@ -1199,7 +1276,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["supported_devices"] = "cpu";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("'supported_devices' in JSON for ModelCapabilities must be an array")
                 );
             }
@@ -1208,7 +1285,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["supported_devices"] = {"cpu", "wat"};
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("invalid string for device in JSON for ModelCapabilities, expected 'cpu', 'cuda', or 'metal'")
                 );
             }
@@ -1217,7 +1294,7 @@ TEST_CASE("JSON serialization C++ API") {
                 auto j_copy = j;
                 j_copy["dtype"] = "float16";
                 CHECK_THROWS_WITH(
-                    j_copy.get<metatomic::ModelCapabilities>(),
+                    j_copy.get<ModelCapabilities>(),
                     Catch::Matchers::StartsWith("invalid string for dtype in JSON for ModelCapabilities, expected 'float32' or 'float64'")
                 );
             }
