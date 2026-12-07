@@ -530,14 +530,22 @@ def model_with_energy_ensemble_gradients():
 
 
 @pytest.mark.parametrize("periodic", [True, False])
+@pytest.mark.parametrize("select_atoms", [False, True])
 def test_dftd3_corrects_energy_ensemble(
-    atoms, model_with_energy_ensemble_gradients, periodic
+    atoms, model_with_energy_ensemble_gradients, periodic, select_atoms
 ):
     """Every member of the ensemble, and its explicit positions and strain
-    gradients, get the D3 correction of the energy."""
+    gradients, get the D3 correction of the energy, also when only some atoms are
+    selected."""
     if not periodic:
         atoms.pbc = False
         atoms.cell = None
+    selected_atoms = None
+    if select_atoms:
+        selected_atoms = Labels(
+            ["system", "atom"],
+            torch.tensor([[0, atom_i] for atom_i in range(0, len(atoms), 2)]),
+        )
     damping = {"a1": 0.4, "a2": 4.0, "s8": 1.0}
     wrapped = DFTD3.wrap(
         model_with_energy_ensemble_gradients,
@@ -555,7 +563,12 @@ def test_dftd3_corrects_energy_ensemble(
         ),
     }
     results, system, strain = _eval(
-        wrapped, atoms, outputs, positions_requires_grad=True, with_strain=True
+        wrapped,
+        atoms,
+        outputs,
+        selected_atoms=selected_atoms,
+        positions_requires_grad=True,
+        with_strain=True,
     )
 
     # the D3 energy is the corrected energy, since the base energy is zero
@@ -580,31 +593,6 @@ def test_dftd3_corrects_energy_ensemble(
             positions_gradient[:, :, member], d3_positions_gradient
         )
         torch.testing.assert_close(strain_gradient[0, :, :, member], d3_strain_gradient)
-
-
-def test_dftd3_rejects_explicit_gradients_with_selected_atoms(
-    atoms, model_with_energy_ensemble_gradients
-):
-    wrapped = DFTD3.wrap(
-        model_with_energy_ensemble_gradients,
-        d3_params=_d3_params(),
-        damping_params={"energy_ensemble": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
-        cutoff=D3_CUTOFF,
-        cn_cutoff=D3_CUTOFF,
-    )
-    outputs = {
-        "energy_ensemble": ModelOutput(
-            sample_kind="system", unit="eV", explicit_gradients=["positions"]
-        ),
-    }
-    selected_atoms = Labels(["system", "atom"], torch.tensor([[0, 0], [0, 1]]))
-
-    message = (
-        "DFTD3 does not support explicit gradients of corrected energies together "
-        "with selected_atoms"
-    )
-    with pytest.raises(NotImplementedError, match=message):
-        _eval(wrapped, atoms, outputs, selected_atoms=selected_atoms)
 
 
 def test_dftd3_default_cutoffs_use_grimme(model):
