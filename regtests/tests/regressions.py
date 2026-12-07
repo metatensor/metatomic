@@ -4,9 +4,9 @@ import glob
 import os
 import sys
 
-import metatensor_torch as mts
+import metatensor
+import numpy as np
 import pytest
-import torch
 
 import metatomic
 
@@ -50,24 +50,24 @@ def _print_block_mismatches(prefix, block, expected_block, rtol, atol, max_eleme
         print(f"{prefix} components differ")
         return
 
-    values = block.values.detach().cpu()
-    expected_values = expected_block.values.detach().cpu().to(values.dtype)
+    values = np.asarray(block.values)
+    expected_values = np.asarray(expected_block.values).astype(values.dtype)
     if values.shape != expected_values.shape:
         print(f"{prefix} shape {values.shape} != expected {expected_values.shape}")
         return
 
-    diff = torch.abs(values - expected_values)
-    not_close = diff > atol + rtol * torch.abs(expected_values)
+    diff = np.abs(values - expected_values)
+    not_close = diff > atol + rtol * np.abs(expected_values)
     n_failing = int(not_close.sum())
     if n_failing == 0:
         return
 
     print(
-        f"{prefix} {n_failing}/{values.numel()} elements not close, "
-        f"max abs diff={float(diff.max()) if diff.numel() > 0 else 0.0:.2g}"
+        f"{prefix} {n_failing}/{values.size} elements not close, "
+        f"max abs diff={float(diff.max()) if diff.size > 0 else 0.0:.2g}"
     )
 
-    for index in torch.nonzero(not_close)[:max_elements]:
+    for index in np.argwhere(not_close)[:max_elements]:
         index = index.tolist()
         sample = block.samples.entry(index[0]).print()
         components = [
@@ -136,10 +136,12 @@ def test_regression(case):
         reference = expected[name]
         deprecated = DEPRECATED_PROPERTIES.get(name)
         if reference.property_names == [deprecated]:
-            reference = mts.rename_dimension(reference, "properties", deprecated, name)
+            reference = metatensor.rename_dimension(
+                reference, "properties", deprecated, name
+            )
 
         try:
-            mts.allclose_raise(
+            metatensor.allclose_raise(
                 outputs[name],
                 reference,
                 rtol=input.outputs[name]["rtol"],

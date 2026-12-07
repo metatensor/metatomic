@@ -8,9 +8,7 @@ from typing import Dict, List
 
 import metatensor
 import numpy as np
-import torch
 import vesin
-from metatensor_torch import Labels, TensorBlock, TensorMap
 
 import metatomic
 from metatomic_torch.utils import legacy_plugin_path
@@ -162,33 +160,34 @@ def _build_systems(
     return systems
 
 
-def _labels_to_torch(labels: metatensor.Labels) -> Labels:
-    return Labels(labels.names, torch.tensor(np.asarray(labels.values)))
+def _numpy_block(block: metatensor.TensorBlock) -> metatensor.TensorBlock:
+    """
+    Copy a block of the outputs with numpy values, in the layout of the references.
 
+    The legacy plugin can give torch values, and ``metatensor.allclose`` needs both
+    sides to use the same array type.
+    """
+    values = block.values
+    if hasattr(values, "detach"):
+        values = values.detach().cpu().numpy()
 
-def _values_to_torch(values) -> torch.Tensor:
-    if isinstance(values, torch.Tensor):
-        return values.detach().cpu()
-    return torch.tensor(np.asarray(values))
-
-
-def _block_to_torch(block: metatensor.TensorBlock) -> TensorBlock:
-    """Convert a block of the outputs to metatensor-torch, like the references"""
-    result = TensorBlock(
-        values=_values_to_torch(block.values),
-        samples=_labels_to_torch(block.samples),
-        components=[_labels_to_torch(c) for c in block.components],
-        properties=_labels_to_torch(block.properties),
+    result = metatensor.TensorBlock(
+        values=np.asarray(values),
+        samples=block.samples,
+        components=block.components,
+        properties=block.properties,
     )
 
     for parameter, gradient in block.gradients():
-        gradient = _block_to_torch(gradient)
+        gradient = _numpy_block(gradient)
         if parameter == "positions":
             # metatomic-core gives the system of each atom in the gradient samples,
             # the references use the ("sample", "atom") samples of metatomic-torch
-            gradient = TensorBlock(
+            gradient = metatensor.TensorBlock(
                 values=gradient.values,
-                samples=Labels(["sample", "atom"], gradient.samples.values[:, [0, 2]]),
+                samples=metatensor.Labels(
+                    ["sample", "atom"], gradient.samples.values[:, [0, 2]]
+                ),
                 components=gradient.components,
                 properties=gradient.properties,
             )
@@ -197,10 +196,12 @@ def _block_to_torch(block: metatensor.TensorBlock) -> TensorBlock:
     return result
 
 
-def run_model(model: metatomic.BaseModel, input: Input) -> Dict[str, TensorMap]:
+def run_model(
+    model: metatomic.BaseModel, input: Input
+) -> Dict[str, metatensor.TensorMap]:
     """
-    Run a model loaded with :py:func:`load_model` with ``execute_model``, and convert
-    the outputs to metatensor-torch to compare them with the references.
+    Run a model loaded with :py:func:`load_model` with ``execute_model``, with numpy
+    values to compare them with the references.
     """
     requests = [
         metatomic.Quantity(
@@ -222,8 +223,7 @@ def run_model(model: metatomic.BaseModel, input: Input) -> Dict[str, TensorMap]:
 
     results = {}
     for request, output in zip(requests, outputs, strict=True):
-        results[request.name] = TensorMap(
-            _labels_to_torch(output.keys),
-            [_block_to_torch(block) for block in output.blocks()],
+        results[request.name] = metatensor.TensorMap(
+            output.keys, [_numpy_block(block) for block in output.blocks()]
         )
     return results

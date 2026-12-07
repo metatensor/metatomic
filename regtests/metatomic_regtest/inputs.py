@@ -6,9 +6,7 @@ from collections import namedtuple
 from typing import Dict
 
 import metatensor
-import metatensor_torch as mts
 import numpy as np
-from metatensor_torch import TensorMap
 
 
 Input = namedtuple(
@@ -50,10 +48,12 @@ def load_input(reference: str) -> Input:
     )
 
 
-def load_expected(input: Input) -> Dict[str, TensorMap]:
+def load_expected(input: Input) -> Dict[str, metatensor.TensorMap]:
     """Read the reference outputs stored next to the given input."""
     expected = {}
     for name, output in input.outputs.items():
-        expected[name] = mts.load(os.path.join(input.directory, output["reference"]))
+        expected[name] = metatensor.load(
+            os.path.join(input.directory, output["reference"])
+        )
 
     return expected
