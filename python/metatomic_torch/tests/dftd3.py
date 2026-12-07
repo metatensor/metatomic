@@ -162,32 +162,15 @@ def model_with_atomic_energy():
     )
 
 
-@pytest.fixture
-def model_with_energy_ensemble():
-    return AtomisticModel(
-        ZeroEnergyModel().eval(),
-        ModelMetadata(),
-        ModelCapabilities(
-            outputs={
-                "energy": ModelOutput(
-                    sample_kind="system", unit="eV", description="energy"
-                ),
-                "energy_ensemble": ModelOutput(
-                    sample_kind="system",
-                    unit="eV",
-                    description="energy ensemble",
-                ),
-            },
-            atomic_types=[ATOMIC_NUMBER],
-            interaction_range=0.0,
-            length_unit="Angstrom",
-            supported_devices=["cpu", "cuda"],
-            dtype="float64",
-        ),
-    )
+ENSEMBLE_SIZE = 4
 
 
 class ZeroEnergyModel(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        # TorchScript cannot read module-level globals
+        self.ensemble_size = ENSEMBLE_SIZE
+
     def forward(
         self,
         systems: List[System],
@@ -368,6 +351,77 @@ class ZeroEnergyModel(torch.nn.Module):
                 blocks = torch.jit.annotate(List[TensorBlock], [block])
                 results[name] = TensorMap(keys, blocks)
 
+            elif name == "energy_ensemble":
+                # members are constant offsets of the zero energy, with (zero)
+                # explicit gradients when they are requested
+                dtype = base_values.dtype
+                members = Labels(
+                    "energy",
+                    torch.arange(
+                        self.ensemble_size, dtype=torch.int64, device=device
+                    ).reshape(-1, 1),
+                )
+                offsets = 0.1 * torch.arange(
+                    self.ensemble_size, dtype=dtype, device=device
+                )
+                block = TensorBlock(
+                    values=base_values + offsets.reshape(1, -1),
+                    samples=system_labels,
+                    components=torch.jit.annotate(List[Labels], []),
+                    properties=members,
+                )
+                xyz = torch.arange(3, dtype=torch.int64, device=device).reshape(-1, 1)
+                gradients = outputs[name].explicit_gradients
+                if "positions" in gradients:
+                    samples = torch.jit.annotate(List[torch.Tensor], [])
+                    for system_i, system in enumerate(systems):
+                        n_atoms = system.positions.shape[0]
+                        system_column = torch.full(
+                            (n_atoms, 1), system_i, dtype=torch.int64, device=device
+                        )
+                        atom_column = torch.arange(
+                            n_atoms, dtype=torch.int64, device=device
+                        ).reshape(-1, 1)
+                        samples.append(
+                            torch.cat(
+                                [system_column, system_column, atom_column], dim=1
+                            )
+                        )
+                    sample_values = torch.cat(samples, dim=0)
+                    block.add_gradient(
+                        "positions",
+                        TensorBlock(
+                            values=torch.zeros(
+                                (sample_values.shape[0], 3, self.ensemble_size),
+                                dtype=dtype,
+                                device=device,
+                            ),
+                            samples=Labels(["sample", "system", "atom"], sample_values),
+                            components=[Labels("xyz", xyz)],
+                            properties=members,
+                        ),
+                    )
+                if "strain" in gradients:
+                    block.add_gradient(
+                        "strain",
+                        TensorBlock(
+                            values=torch.zeros(
+                                (len(systems), 3, 3, self.ensemble_size),
+                                dtype=dtype,
+                                device=device,
+                            ),
+                            samples=Labels(
+                                "sample",
+                                torch.arange(
+                                    len(systems), dtype=torch.int64, device=device
+                                ).reshape(-1, 1),
+                            ),
+                            components=[Labels("xyz_1", xyz), Labels("xyz_2", xyz)],
+                            properties=members,
+                        ),
+                    )
+                results[name] = TensorMap(keys, [block])
+
         return results
 
 
@@ -452,19 +506,93 @@ def _eval(
     return model(systems, options, check_consistency=True), system, strain
 
 
-def test_dftd3_warns_energy_ensemble_not_supported(model_with_energy_ensemble):
-    message = (
-        "DFTD3 does not currently support correcting 'energy_ensemble' outputs; "
-        "this output will be passed through unchanged."
+@pytest.fixture
+def model_with_energy_ensemble_gradients():
+    return AtomisticModel(
+        ZeroEnergyModel().eval(),
+        ModelMetadata(),
+        ModelCapabilities(
+            outputs={
+                "energy": ModelOutput(sample_kind="system", unit="eV"),
+                "energy_ensemble": ModelOutput(
+                    sample_kind="system",
+                    unit="eV",
+                    explicit_gradients=["positions", "strain"],
+                ),
+            },
+            atomic_types=[ATOMIC_NUMBER],
+            interaction_range=0.0,
+            length_unit="Angstrom",
+            supported_devices=["cpu"],
+            dtype="float64",
+        ),
     )
-    with pytest.warns(UserWarning, match=message):
-        DFTD3.wrap(
-            model_with_energy_ensemble,
-            d3_params=_d3_params(),
-            damping_params={"energy": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
-            cutoff=D3_CUTOFF,
-            cn_cutoff=D3_CUTOFF,
+
+
+@pytest.mark.parametrize("periodic", [True, False])
+@pytest.mark.parametrize("select_atoms", [False, True])
+def test_dftd3_corrects_energy_ensemble(
+    atoms, model_with_energy_ensemble_gradients, periodic, select_atoms
+):
+    """Every member of the ensemble, and its explicit positions and strain
+    gradients, get the D3 correction of the energy, also when only some atoms are
+    selected."""
+    if not periodic:
+        atoms.pbc = False
+        atoms.cell = None
+    selected_atoms = None
+    if select_atoms:
+        selected_atoms = Labels(
+            ["system", "atom"],
+            torch.tensor([[0, atom_i] for atom_i in range(0, len(atoms), 2)]),
         )
+    damping = {"a1": 0.4, "a2": 4.0, "s8": 1.0}
+    wrapped = DFTD3.wrap(
+        model_with_energy_ensemble_gradients,
+        d3_params=_d3_params(),
+        damping_params={"energy": damping, "energy_ensemble": damping},
+        cutoff=D3_CUTOFF,
+        cn_cutoff=D3_CUTOFF,
+    )
+    outputs = {
+        "energy": ModelOutput(sample_kind="system", unit="eV"),
+        "energy_ensemble": ModelOutput(
+            sample_kind="system",
+            unit="eV",
+            explicit_gradients=["positions", "strain"],
+        ),
+    }
+    results, system, strain = _eval(
+        wrapped,
+        atoms,
+        outputs,
+        selected_atoms=selected_atoms,
+        positions_requires_grad=True,
+        with_strain=True,
+    )
+
+    # the D3 energy is the corrected energy, since the base energy is zero
+    d3_energy = results["energy"].block().values
+    d3_positions_gradient, d3_strain_gradient = torch.autograd.grad(
+        d3_energy.sum(), [system.positions, strain]
+    )
+    assert d3_energy.abs().item() > 0.0
+
+    ensemble = results["energy_ensemble"].block()
+    offsets = 0.1 * torch.arange(ENSEMBLE_SIZE, dtype=torch.float64)
+    torch.testing.assert_close(
+        ensemble.values.detach(), d3_energy.detach() + offsets.reshape(1, -1)
+    )
+
+    positions_gradient = ensemble.gradient("positions").values
+    strain_gradient = ensemble.gradient("strain").values
+    assert positions_gradient.shape == (len(atoms), 3, ENSEMBLE_SIZE)
+    assert strain_gradient.shape == (1, 3, 3, ENSEMBLE_SIZE)
+    for member in range(ENSEMBLE_SIZE):
+        torch.testing.assert_close(
+            positions_gradient[:, :, member], d3_positions_gradient
+        )
+        torch.testing.assert_close(strain_gradient[0, :, :, member], d3_strain_gradient)
 
 
 def test_dftd3_default_cutoffs_use_grimme(model):
@@ -481,6 +609,98 @@ def test_dftd3_default_cutoffs_use_grimme(model):
     assert len(nls) == 1
     assert nls[0].requestors() == ["DFTD3"]
     assert nls[0].cutoff == pytest.approx(50.0 * BOHR_IN_ANGSTROM)
+
+
+def test_dftd3_metadata():
+    """The wrapper keeps the metadata of the model, adds the DFT-D3(BJ) references
+    to it, and lists the corrected outputs and the cutoff in the descriptions."""
+    outputs = {
+        "energy": ModelOutput(
+            sample_kind="system", unit="eV", description="The energy."
+        ),
+        "energy/shifted": ModelOutput(
+            sample_kind="system", unit="eV", description="A shifted energy."
+        ),
+        "energy_ensemble": ModelOutput(sample_kind="system", unit="eV"),
+        "non_conservative_force": ModelOutput(sample_kind="atom", unit="eV/Angstrom"),
+        "non_conservative_stress": ModelOutput(
+            sample_kind="system", unit="eV/Angstrom^3", description="A stress."
+        ),
+    }
+    model = AtomisticModel(
+        ZeroEnergyModel().eval(),
+        ModelMetadata(
+            name="base model",
+            description="A base model.",
+            authors=["Some One"],
+            references={"model": ["https://example.com/base-model"]},
+        ),
+        ModelCapabilities(
+            outputs=outputs,
+            atomic_types=[ATOMIC_NUMBER],
+            interaction_range=0.0,
+            length_unit="Angstrom",
+            supported_devices=["cpu"],
+            dtype="float64",
+        ),
+    )
+    damping = {"a1": 0.4, "a2": 4.0, "s8": 1.0}
+
+    wrapped = DFTD3.wrap(
+        model,
+        damping_params={
+            "energy": damping,
+            "energy_ensemble": damping,
+            "non_conservative_force": damping,
+        },
+        cutoff=D3_CUTOFF,
+    )
+    metadata = wrapped.metadata()
+    assert metadata.name == "base model"
+    assert metadata.authors == ["Some One"]
+    assert metadata.description == (
+        "A base model. The energy, energy_ensemble and non_conservative_force "
+        "outputs include a DFT-D3(BJ) dispersion correction, with a 5 Angstrom "
+        "cutoff."
+    )
+    assert metadata.references == {
+        "model": ["https://example.com/base-model"],
+        "architecture": [
+            "DFT-D3: https://doi.org/10.1063/1.3382344",
+            "Becke-Johnson damping: https://doi.org/10.1002/jcc.21759",
+        ],
+        "implementation": ["simple-dftd3: https://doi.org/10.21105/joss.07169"],
+    }
+
+    d3_output = "Includes a DFT-D3(BJ) dispersion correction."
+    expected_descriptions = {
+        "energy": f"The energy. {d3_output}",
+        "energy/shifted": "A shifted energy.",
+        "energy_ensemble": d3_output,
+        "non_conservative_force": d3_output,
+        "non_conservative_stress": "A stress.",
+    }
+    wrapped_outputs = wrapped.capabilities().outputs
+    for name, description in expected_descriptions.items():
+        assert wrapped_outputs[name].description == description
+    # the outputs of the wrapped model are not modified
+    model_outputs = model.capabilities().outputs
+    assert model_outputs["energy"].description == "The energy."
+    assert model_outputs["energy_ensemble"].description == ""
+
+    metadata = DFTD3.wrap(
+        model,
+        d3_params=_d3_params(),
+        damping_params={"energy/shifted": damping},
+        cutoff=D3_CUTOFF,
+    ).metadata()
+    assert metadata.description == (
+        "A base model. The energy/shifted output includes a DFT-D3(BJ) dispersion "
+        "correction, with a 5 Angstrom cutoff."
+    )
+    # d3 parameters are custom, not from simple-dftd3, so the implementation reference
+    # is not added
+    assert "implementation" not in metadata.references
 
 
 def test_dftd3_selected_atoms(atoms, model):
@@ -771,7 +991,7 @@ def test_dftd3_non_conservative_save_and_reload(tmp_path, model, atoms):
         (
             {"not_an_energy_key": {"a1": 0.4, "a2": 4.0, "s8": 1.0}},
             r"DFTD3 damping_params key must be 'energy[/<variant>]', "
-            "'non_conservative_force[/<variant>]' or "
+            "'energy_ensemble[/<variant>]', 'non_conservative_force[/<variant>]' or "
             "'non_conservative_stress[/<variant>]', got 'not_an_energy_key'",
         ),
     ],

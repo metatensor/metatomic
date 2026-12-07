@@ -8,6 +8,7 @@ from metatensor.torch import Labels, TensorBlock, TensorMap
 
 from . import (
     ModelCapabilities,
+    ModelMetadata,
     ModelOutput,
     NeighborListOptions,
     System,
@@ -25,6 +26,14 @@ _REQUIRED_DAMPING = ("a1", "a2", "s8")
 _D3_DISP_CUTOFF_BOHR = 50.0
 _D3_CN_CUTOFF_BOHR = 25.0
 _D3_PARAMETERS_NPZ = "dftd3_parameters.npz"
+
+# References to be added to the metadata
+_D3_ARCHITECTURE_REFERENCES = [
+    "DFT-D3: https://doi.org/10.1063/1.3382344",
+    "Becke-Johnson damping: https://doi.org/10.1002/jcc.21759",
+]
+_D3_TABLES_REFERENCE = "simple-dftd3: https://doi.org/10.21105/joss.07169"
+_D3_OUTPUT_DESCRIPTION = "Includes a DFT-D3(BJ) dispersion correction."
 
 
 def _load_dftd3_parameters(
@@ -58,13 +67,17 @@ class DFTD3(torch.nn.Module):
     **not** included.
 
     The wrapper can correct multiple output variants at once, each with its own damping
-    parameters. For every energy output key (e.g. ``"energy"`` or ``"energy/pbe"``)
-    listed in ``damping_params``, the wrapper adds the D3 energy as a differentiable
-    tensor: ``E_corrected = E_base + E_D3``.
+    parameters. For every energy or energy ensemble output key (e.g. ``"energy"`` or
+    ``"energy/pbe"`` or ``"energy_ensemble/pbe"``) listed in ``damping_params``, the
+    wrapper adds the D3 energy as a differentiable tensor: ``E_corrected = E_base +
+    E_D3``.
 
     The D3 energy is implemented in pure PyTorch and is naturally differentiable:
     ``torch.autograd`` flows from the corrected energy back to ``positions`` and
-    ``cell`` through the neighbor list distances.
+    ``cell`` through the neighbor list distances. Explicit ``"positions"`` and
+    ``"strain"`` gradients of the corrected energies and ensembles, when the wrapped
+    model provides them, are corrected with the analytical D3 derivatives. These
+    explicit gradients are only supported for per-system energies.
 
     ``damping_params`` can also be specified for non-conservative outputs such as
     ``"non_conservative_force/<variant>"`` and ``"non_conservative_stress/<variant>"``.
@@ -78,7 +91,9 @@ class DFTD3(torch.nn.Module):
     D3 environment is computed with all atoms in each :class:`System`, while pair
     energies are split equally between the two pair endpoints and only the shares
     belonging to selected atoms are added. Per-atom energy outputs use the same
-    half-pair split.
+    half-pair split. The explicit gradients of the corrected energies are the ones of
+    this partial energy, while the non-conservative outputs of the selected atoms get
+    the full D3 forces.
 
     ``excluded_atom_types`` can be used to disable D3 pair energies involving specific
     atom types, while keeping all atoms in the D3 coordination-number environment. This
@@ -105,8 +120,7 @@ class DFTD3(torch.nn.Module):
     _s6: Dict[str, float]
     _force_keys: List[str]
     _stress_keys: List[str]
-    _force_damping_keys: Dict[str, str]
-    _stress_damping_keys: Dict[str, str]
+    _damping_keys: Dict[str, str]
     _force_units: Dict[str, str]
     _stress_units: Dict[str, str]
 
@@ -124,6 +138,7 @@ class DFTD3(torch.nn.Module):
         :param model: the :py:class:`AtomisticModel` to wrap
         :param damping_params: a mapping from an output key to a mapping of damping
             parameters for that output. Keys can be ``"energy[/<variant>]"``,
+            ``"energy_ensemble[/<variant>]"``,
             ``"non_conservative_force[/<variant>]"`` or
             ``"non_conservative_stress[/<variant>]"``. Each damping map must provide
             ``a1``, ``a2`` and ``s8``; ``s6`` is optional (defaults to 1.0).
@@ -166,12 +181,6 @@ class DFTD3(torch.nn.Module):
         self._length_unit = capabilities.length_unit
 
         outputs = capabilities.outputs
-        if "energy_ensemble" in outputs:
-            warnings.warn(
-                "DFTD3 does not currently support correcting 'energy_ensemble' "
-                "outputs; this output will be passed through unchanged.",
-                stacklevel=2,
-            )
 
         self._validate_d3_params(d3_params)
         rcov = d3_params["rcov"]
@@ -226,8 +235,7 @@ class DFTD3(torch.nn.Module):
         self._s6 = {}
         self._force_keys = []
         self._stress_keys = []
-        self._force_damping_keys = {}
-        self._stress_damping_keys = {}
+        self._damping_keys = {}
         self._force_units = {}
         self._stress_units = {}
 
@@ -235,12 +243,13 @@ class DFTD3(torch.nn.Module):
         # ``damping_params``.
         damping_method = "bj"
         for output_key, params in damping_params.items():
-            is_energy = output_key.split("/")[0] == "energy"
+            is_energy = output_key.split("/")[0] in ["energy", "energy_ensemble"]
             is_force = output_key.split("/")[0] == "non_conservative_force"
             is_stress = output_key.split("/")[0] == "non_conservative_stress"
             if not (is_energy or is_force or is_stress):
                 raise ValueError(
                     "DFTD3 damping_params key must be 'energy[/<variant>]', "
+                    "'energy_ensemble[/<variant>]', "
                     "'non_conservative_force[/<variant>]' or "
                     f"'non_conservative_stress[/<variant>]', got '{output_key}'"
                 )
@@ -271,10 +280,28 @@ class DFTD3(torch.nn.Module):
                     f"got '{method}' for output '{output_key}'"
                 )
 
-            self._a1[output_key] = float(params["a1"])
-            self._a2[output_key] = float(params["a2"])
-            self._s8[output_key] = float(params["s8"])
-            self._s6[output_key] = float(params.get("s6", 1.0))
+            a1 = float(params["a1"])
+            a2 = float(params["a2"])
+            s8 = float(params["s8"])
+            s6 = float(params.get("s6", 1.0))
+            # outputs with the same damping parameters share a damping key, so that
+            # the D3 corrections are computed once for all of them
+            damping_key = output_key
+            for other_key in self._a1:
+                if (a1, a2, s8, s6) == (
+                    self._a1[other_key],
+                    self._a2[other_key],
+                    self._s8[other_key],
+                    self._s6[other_key],
+                ):
+                    damping_key = other_key
+                    break
+            if damping_key == output_key:
+                self._a1[output_key] = a1
+                self._a2[output_key] = a2
+                self._s8[output_key] = s8
+                self._s6[output_key] = s6
+            self._damping_keys[output_key] = damping_key
 
             if is_energy:
                 self._energy_keys.append(output_key)
@@ -285,9 +312,7 @@ class DFTD3(torch.nn.Module):
                     outputs[output_key],
                     "atom",
                     self._force_keys,
-                    self._force_damping_keys,
                     self._force_units,
-                    output_key,
                 )
             else:
                 self._register_non_conservative_output(
@@ -295,9 +320,7 @@ class DFTD3(torch.nn.Module):
                     outputs[output_key],
                     "system",
                     self._stress_keys,
-                    self._stress_damping_keys,
                     self._stress_units,
-                    output_key,
                 )
 
         self._model = model.module
@@ -322,9 +345,7 @@ class DFTD3(torch.nn.Module):
         output: ModelOutput,
         sample_kind: str,
         output_keys: List[str],
-        damping_keys: Dict[str, str],
         units: Dict[str, str],
-        damping_key: str,
     ):
         if output.sample_kind != sample_kind:
             raise ValueError(
@@ -335,7 +356,6 @@ class DFTD3(torch.nn.Module):
             raise ValueError(f"DFTD3 requires a defined unit for output '{output_key}'")
 
         output_keys.append(output_key)
-        damping_keys[output_key] = damping_key
         units[output_key] = output.unit
 
     @staticmethod
@@ -386,6 +406,16 @@ class DFTD3(torch.nn.Module):
                 f"length ({c6.shape[0]}), got {rcov.shape[0]} and {r4r2.shape[0]}"
             )
 
+        valid_c6_support = cn_ref >= 0.0
+        both_valid = (
+            valid_c6_support[:, None, :, None] & valid_c6_support[None, :, None, :]
+        )
+        if not torch.all(c6[both_valid] > 0.0):
+            raise ValueError(
+                "D3 table 'c6' must be positive for all pairs of valid CN reference "
+                "grid points, but some entries are non-positive"
+            )
+
     @staticmethod
     def wrap(
         model: AtomisticModel,
@@ -403,6 +433,11 @@ class DFTD3(torch.nn.Module):
         the corresponding D3 contribution. The correction is differentiable so the
         standard autograd path produces D3-corrected conservative forces
         and stress.
+
+        The metadata of ``model`` is kept, with the DFT-D3(BJ) references added
+        to its ``references``, and the corrected outputs and the dispersion
+        cutoff listed in its ``description``. The ``description`` of every
+        corrected output also mentions the correction.
 
         :param model: see the documentation of :class:`DFTD3`
         :param damping_params: see the documentation of :class:`DFTD3`
@@ -431,9 +466,24 @@ class DFTD3(torch.nn.Module):
         # ``AtomisticModel.capabilities()`` includes compatibility aliases for
         # deprecated output names. Keep only the names declared by the input
         # model; ``AtomisticModel`` will add aliases again if needed.
+        corrected_outputs = (
+            wrapper._energy_keys + wrapper._force_keys + wrapper._stress_keys
+        )
         declared_outputs = {}
         for name in model._model_capabilities_outputs_names:
-            declared_outputs[name] = capabilities.outputs[name]
+            output = capabilities.outputs[name]
+            if name in corrected_outputs:
+                # a new ModelOutput, since ``output`` is shared with ``model``
+                output = ModelOutput(
+                    quantity=output.quantity,
+                    unit=output.unit,
+                    sample_kind=output.sample_kind,
+                    explicit_gradients=output.explicit_gradients,
+                    description=output.description + " " + _D3_OUTPUT_DESCRIPTION
+                    if output.description
+                    else _D3_OUTPUT_DESCRIPTION,
+                )
+            declared_outputs[name] = output
 
         new_capabilities = ModelCapabilities(
             outputs=declared_outputs,
@@ -446,8 +496,46 @@ class DFTD3(torch.nn.Module):
             dtype=capabilities.dtype,
         )
 
+        metadata = model.metadata()
+        references = {key: list(value) for key, value in metadata.references.items()}
+        new_references = {"architecture": _D3_ARCHITECTURE_REFERENCES}
+        if d3_params is None:
+            new_references["implementation"] = [_D3_TABLES_REFERENCE]
+        for key, key_references in new_references.items():
+            existing = references.setdefault(key, [])
+            existing.extend(ref for ref in key_references if ref not in existing)
+
+        # in the declaration order of the outputs. Outputs corrected under the alias
+        # of a deprecated name are not declared, and hence not listed
+        corrected_names = [
+            name for name in declared_outputs if name in corrected_outputs
+        ]
+        description = metadata.description
+        if len(corrected_names) > 0:
+            if len(corrected_names) == 1:
+                outputs_description = f"The {corrected_names[0]} output includes"
+            else:
+                outputs_description = (
+                    f"The {', '.join(corrected_names[:-1])} and "
+                    f"{corrected_names[-1]} outputs include"
+                )
+            d3_description = (
+                f"{outputs_description} a DFT-D3(BJ) dispersion correction, with a "
+                f"{wrapper._cutoff:g} {capabilities.length_unit} cutoff."
+            )
+            description = " ".join(
+                part for part in (description, d3_description) if part
+            )
+
+        new_metadata = ModelMetadata(
+            name=metadata.name,
+            description=description,
+            authors=metadata.authors,
+            references=references,
+            extra=metadata.extra,
+        )
         return AtomisticModel(
-            wrapper.eval(), model.metadata(), capabilities=new_capabilities
+            wrapper.eval(), new_metadata, capabilities=new_capabilities
         )
 
     @staticmethod
@@ -647,46 +735,19 @@ class DFTD3(torch.nn.Module):
         c6_ref_pairs = self._c6[z_i, z_j]  # (P, M, M)
 
         weighted_c6 = torch.bmm(w_i.unsqueeze(1), c6_ref_pairs).squeeze(1)
-        numerator = (weighted_c6 * w_j).sum(dim=1)
-
-        valid_reference = (c6_ref_pairs != 0.0).to(dtype=w_i.dtype)
-        valid_weight = torch.bmm(w_i.unsqueeze(1), valid_reference).squeeze(1)
-        denominator = (valid_weight * w_j).sum(dim=1)
-
-        small = torch.full_like(denominator, 1e-20)
-        has_reference = denominator > small
-        safe_denominator = torch.where(
-            has_reference, denominator, torch.ones_like(denominator)
-        )
-        zero = torch.zeros((), dtype=numerator.dtype, device=numerator.device)
-        c6_pairs = torch.where(has_reference, numerator / safe_denominator, zero)
+        c6_pairs = (weighted_c6 * w_j).sum(dim=1)
 
         if not compute_derivatives:
-            empty = torch.empty(0, dtype=numerator.dtype, device=numerator.device)
+            empty = torch.empty(0, dtype=c6_pairs.dtype, device=c6_pairs.device)
             return c6_pairs, empty, empty
 
         # Calculate the derivative
         dw_i = dweights_dcn[idx_i]
         dw_j = dweights_dcn[idx_j]
-        dnumerator_i = (
-            torch.bmm(dw_i.unsqueeze(1), c6_ref_pairs).squeeze(1) * w_j
-        ).sum(dim=1)
-        dnumerator_j = (weighted_c6 * dw_j).sum(dim=1)
-        ddenominator_i = (
-            torch.bmm(dw_i.unsqueeze(1), valid_reference).squeeze(1) * w_j
-        ).sum(dim=1)
-        ddenominator_j = (valid_weight * dw_j).sum(dim=1)
-
-        dc6_dcn_i = torch.where(
-            has_reference,
-            (dnumerator_i - c6_pairs * ddenominator_i) / safe_denominator,
-            zero,
+        dc6_dcn_i = (torch.bmm(dw_i.unsqueeze(1), c6_ref_pairs).squeeze(1) * w_j).sum(
+            dim=1
         )
-        dc6_dcn_j = torch.where(
-            has_reference,
-            (dnumerator_j - c6_pairs * ddenominator_j) / safe_denominator,
-            zero,
-        )
+        dc6_dcn_j = (weighted_c6 * dw_j).sum(dim=1)
         return c6_pairs, dc6_dcn_i, dc6_dcn_j
 
     def _excluded_pair_mask(
@@ -805,8 +866,11 @@ class DFTD3(torch.nn.Module):
     def _d3_atomic_energies(
         self,
         system: System,
-        damping_key: str,
-    ) -> torch.Tensor:
+        damping_keys: List[str],
+    ) -> List[torch.Tensor]:
+        """D3 atomic energies in Hartree, for each of the ``damping_keys``. The
+        damping-independent terms (CN, weights, C6) are computed once and reused, if
+        different ``damping_keys`` are requested."""
         idx_i, idx_j, neighbor_values = self._neighbor_pairs(system)
 
         atomic_numbers = system.types.to(torch.int64)
@@ -815,9 +879,6 @@ class DFTD3(torch.nn.Module):
             -1
         ) * unit_conversion_factor(self._length_unit, "bohr")
 
-        # TODO: if we ever support workflows that request multiple distinct
-        # damping keys at once, these damping-independent pair terms
-        # (CN/weights/C6) could be computed once and reused.
         cn, _, _ = self._compute_cn(atomic_numbers, idx_i, idx_j, dist)
         weights, dummy_dweights_dcn = self._compute_weights(atomic_numbers, cn)
 
@@ -836,64 +897,69 @@ class DFTD3(torch.nn.Module):
             atomic_numbers, weights, dummy_dweights_dcn, idx_i, idx_j
         )
 
-        energy_pairs = self._compute_pair_energies(
-            atomic_numbers,
-            c6_pairs,
-            idx_i,
-            idx_j,
-            dist,
-            a1=self._a1[damping_key],
-            a2=self._a2[damping_key],
-            s6=self._s6[damping_key],
-            s8=self._s8[damping_key],
-        )
-        atomic_energies = torch.zeros(
-            atomic_numbers.shape[0],
-            dtype=energy_pairs.dtype,
-            device=energy_pairs.device,
-        )
-        half_pair_energies = 0.5 * energy_pairs
-        atomic_energies = atomic_energies.index_add(0, idx_i, half_pair_energies)
-        atomic_energies = atomic_energies.index_add(0, idx_j, half_pair_energies)
-        return atomic_energies
-
-    def _d3_energy(
-        self,
-        system: System,
-        damping_key: str,
-        selected_atom_indices: Optional[torch.Tensor],
-    ) -> torch.Tensor:
-        atomic_energies = self._d3_atomic_energies(system, damping_key)
-        if selected_atom_indices is None:
-            return atomic_energies.sum()
-
-        return atomic_energies.index_select(0, selected_atom_indices).sum()
+        all_atomic_energies: List[torch.Tensor] = []
+        for damping_key in damping_keys:
+            energy_pairs = self._compute_pair_energies(
+                atomic_numbers,
+                c6_pairs,
+                idx_i,
+                idx_j,
+                dist,
+                a1=self._a1[damping_key],
+                a2=self._a2[damping_key],
+                s6=self._s6[damping_key],
+                s8=self._s8[damping_key],
+            )
+            atomic_energies = torch.zeros(
+                atomic_numbers.shape[0],
+                dtype=energy_pairs.dtype,
+                device=energy_pairs.device,
+            )
+            half_pair_energies = 0.5 * energy_pairs
+            atomic_energies = atomic_energies.index_add(0, idx_i, half_pair_energies)
+            atomic_energies = atomic_energies.index_add(0, idx_j, half_pair_energies)
+            all_atomic_energies.append(atomic_energies)
+        return all_atomic_energies
 
     def _d3_direct_derivatives(
         self,
         system: System,
-        damping_key: str,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """D3 direct force and stress in ``Hartree / length`` and
-        ``Hartree / length^3``, where ``length`` is the wrapped model's length
-        unit."""
+        damping_keys: List[str],
+        selected_atom_indices: Optional[torch.Tensor] = None,
+    ) -> Tuple[List[torch.Tensor], List[torch.Tensor]]:
+        """D3 forces and virials in ``Hartree / length`` and ``Hartree``, where
+        ``length`` is the wrapped model's length unit, for each of the
+        ``damping_keys``. The damping-independent terms (CN, weights, C6 and their
+        derivatives) are computed once and reused, if different ``damping_keys`` are
+        requested.
+
+        With ``selected_atom_indices``, these are the derivatives of the D3 energy of
+        the selected atoms only, where every pair contributes the shares of its
+        selected endpoints."""
         idx_i, idx_j, neighbor_values = self._neighbor_pairs(system)
         n_atoms = system.positions.shape[0]
-        forces = torch.zeros(
-            n_atoms,
-            3,
-            dtype=neighbor_values.dtype,
-            device=neighbor_values.device,
-        )
-        stress = torch.zeros(
-            3,
-            3,
-            dtype=neighbor_values.dtype,
-            device=neighbor_values.device,
-        )
+        all_forces: List[torch.Tensor] = []
+        all_virials: List[torch.Tensor] = []
 
         if neighbor_values.numel() == 0:
-            return forces, stress
+            for _ in damping_keys:
+                all_forces.append(
+                    torch.zeros(
+                        n_atoms,
+                        3,
+                        dtype=neighbor_values.dtype,
+                        device=neighbor_values.device,
+                    )
+                )
+                all_virials.append(
+                    torch.zeros(
+                        3,
+                        3,
+                        dtype=neighbor_values.dtype,
+                        device=neighbor_values.device,
+                    )
+                )
+            return all_forces, all_virials
 
         pair_vectors = neighbor_values.detach().squeeze(-1)
         dist_model = torch.linalg.vector_norm(pair_vectors, dim=1)
@@ -922,19 +988,14 @@ class DFTD3(torch.nn.Module):
                 atomic_numbers, idx_i, idx_j
             )
 
-        dE_dcn = torch.zeros(
-            n_atoms,
-            dtype=neighbor_values.dtype,
-            device=neighbor_values.device,
-        )
-        dE_ddist = torch.zeros_like(dist)
-
         energy_pair_indices = pair_indices[energy_pair_mask]
+        idx_i_energy = idx_i[energy_pair_mask]
+        idx_j_energy = idx_j[energy_pair_mask]
+        dist_energy = dist[energy_pair_mask]
+        c6_pairs = torch.zeros_like(dist_energy)
+        dc6_dcn_i = torch.zeros_like(dist_energy)
+        dc6_dcn_j = torch.zeros_like(dist_energy)
         if energy_pair_indices.numel() != 0:
-            idx_i_energy = idx_i[energy_pair_mask]
-            idx_j_energy = idx_j[energy_pair_mask]
-            dist_energy = dist[energy_pair_mask]
-
             c6_pairs, dc6_dcn_i, dc6_dcn_j = self._compute_c6_pairs(
                 atomic_numbers,
                 weights,
@@ -944,61 +1005,82 @@ class DFTD3(torch.nn.Module):
                 compute_derivatives=True,
             )
 
-            qq, denom6, denom8 = self._bj_damping_terms(
-                atomic_numbers,
-                idx_i_energy,
-                idx_j_energy,
-                dist_energy,
-                self._a1[damping_key],
-                self._a2[damping_key],
-            )
-
-            dist2 = dist_energy * dist_energy
-            dist4 = dist2 * dist2
-            dist5 = dist4 * dist_energy
-            dist7 = dist4 * dist2 * dist_energy
-
-            inv_denom6 = 1.0 / denom6
-            inv_denom8 = 1.0 / denom8
-            damp_sum = (
-                self._s6[damping_key] * inv_denom6
-                + self._s8[damping_key] * qq * inv_denom8
-            )
-
-            direct_dE_ddist = c6_pairs * (
-                6.0 * self._s6[damping_key] * dist5 * inv_denom6 * inv_denom6
-                + 8.0 * self._s8[damping_key] * qq * dist7 * inv_denom8 * inv_denom8
-            )
-            dE_ddist = dE_ddist.index_copy(0, energy_pair_indices, direct_dE_ddist)
-
-            dE_dc6 = -damp_sum
-            dE_dcn_i = dE_dc6 * dc6_dcn_i
-            dE_dcn_j = dE_dc6 * dc6_dcn_j
-            dE_dcn = dE_dcn.index_add(0, idx_i_energy, dE_dcn_i)
-            dE_dcn = dE_dcn.index_add(0, idx_j_energy, dE_dcn_j)
+        pair_weights: Optional[torch.Tensor] = None
+        if selected_atom_indices is not None:
+            is_selected = torch.zeros(n_atoms, dtype=dist.dtype, device=dist.device)
+            is_selected = is_selected.index_fill(0, selected_atom_indices, 1.0)
+            pair_weights = 0.5 * (is_selected[idx_i_energy] + is_selected[idx_j_energy])
 
         cn_pair_indices = pair_indices[cn_pair_mask]
-        if cn_pair_indices.numel() != 0:
-            idx_i_cn, idx_j_cn = idx_i[cn_pair_mask], idx_j[cn_pair_mask]
-            chain_dE_ddist = (dE_dcn[idx_i_cn] + dE_dcn[idx_j_cn]) * dcn_ddist
-            dE_ddist = dE_ddist.index_add(0, cn_pair_indices, chain_dE_ddist)
+        idx_i_cn, idx_j_cn = idx_i[cn_pair_mask], idx_j[cn_pair_mask]
 
         dist_model_safe = torch.clamp(dist_model, min=1e-20)
-        scale = dE_ddist * length_to_bohr / dist_model_safe
-        dE_dr_vectors = pair_vectors * scale.unsqueeze(1)
-        dE_dr_vectors = torch.where(
-            (dist_model > 1e-20).unsqueeze(1),
-            dE_dr_vectors,
-            torch.zeros_like(dE_dr_vectors),
-        )
+        nonzero_dist = (dist_model > 1e-20).unsqueeze(1)
 
-        forces = forces.index_add(0, idx_i, dE_dr_vectors)
-        forces = forces.index_add(0, idx_j, -dE_dr_vectors)
+        for damping_key in damping_keys:
+            dE_dcn = torch.zeros(
+                n_atoms,
+                dtype=neighbor_values.dtype,
+                device=neighbor_values.device,
+            )
+            dE_ddist = torch.zeros_like(dist)
 
-        volume = torch.abs(torch.linalg.det(system.cell))
-        if volume > 0.0:
-            stress = pair_vectors.T @ dE_dr_vectors / volume
-        return forces, stress
+            if energy_pair_indices.numel() != 0:
+                qq, denom6, denom8 = self._bj_damping_terms(
+                    atomic_numbers,
+                    idx_i_energy,
+                    idx_j_energy,
+                    dist_energy,
+                    self._a1[damping_key],
+                    self._a2[damping_key],
+                )
+
+                dist2 = dist_energy * dist_energy
+                dist4 = dist2 * dist2
+                dist5 = dist4 * dist_energy
+                dist7 = dist4 * dist2 * dist_energy
+
+                inv_denom6 = 1.0 / denom6
+                inv_denom8 = 1.0 / denom8
+                damp_sum = (
+                    self._s6[damping_key] * inv_denom6
+                    + self._s8[damping_key] * qq * inv_denom8
+                )
+
+                direct_dE_ddist = c6_pairs * (
+                    6.0 * self._s6[damping_key] * dist5 * inv_denom6 * inv_denom6
+                    + 8.0 * self._s8[damping_key] * qq * dist7 * inv_denom8 * inv_denom8
+                )
+                dE_dc6 = -damp_sum
+                if pair_weights is not None:
+                    direct_dE_ddist = pair_weights * direct_dE_ddist
+                    dE_dc6 = pair_weights * dE_dc6
+                dE_ddist = dE_ddist.index_copy(0, energy_pair_indices, direct_dE_ddist)
+
+                dE_dcn = dE_dcn.index_add(0, idx_i_energy, dE_dc6 * dc6_dcn_i)
+                dE_dcn = dE_dcn.index_add(0, idx_j_energy, dE_dc6 * dc6_dcn_j)
+
+            if cn_pair_indices.numel() != 0:
+                chain_dE_ddist = (dE_dcn[idx_i_cn] + dE_dcn[idx_j_cn]) * dcn_ddist
+                dE_ddist = dE_ddist.index_add(0, cn_pair_indices, chain_dE_ddist)
+
+            scale = dE_ddist * length_to_bohr / dist_model_safe
+            dE_dr_vectors = pair_vectors * scale.unsqueeze(1)
+            dE_dr_vectors = torch.where(
+                nonzero_dist, dE_dr_vectors, torch.zeros_like(dE_dr_vectors)
+            )
+
+            forces = torch.zeros(
+                n_atoms,
+                3,
+                dtype=neighbor_values.dtype,
+                device=neighbor_values.device,
+            )
+            forces = forces.index_add(0, idx_i, dE_dr_vectors)
+            forces = forces.index_add(0, idx_j, -dE_dr_vectors)
+            all_forces.append(forces)
+            all_virials.append(pair_vectors.T @ dE_dr_vectors)
+        return all_forces, all_virials
 
     def forward(
         self,
@@ -1019,7 +1101,6 @@ class DFTD3(torch.nn.Module):
 
         need_force_keys: List[str] = []
         need_stress_keys: List[str] = []
-        need_non_conservative_damping_keys: List[str] = []
         for force_key in self._force_keys:
             if force_key in outputs:
                 if outputs[force_key].sample_kind != "atom":
@@ -1027,9 +1108,6 @@ class DFTD3(torch.nn.Module):
                         "DFTD3 only supports atom-sample non-conservative forces"
                     )
                 need_force_keys.append(force_key)
-                damping_key = self._force_damping_keys[force_key]
-                if damping_key not in need_non_conservative_damping_keys:
-                    need_non_conservative_damping_keys.append(damping_key)
 
         for stress_key in self._stress_keys:
             if stress_key in outputs:
@@ -1038,9 +1116,6 @@ class DFTD3(torch.nn.Module):
                         "DFTD3 only supports system-sample non-conservative stress"
                     )
                 need_stress_keys.append(stress_key)
-                damping_key = self._stress_damping_keys[stress_key]
-                if damping_key not in need_non_conservative_damping_keys:
-                    need_non_conservative_damping_keys.append(damping_key)
 
         # Always forward every requested output to the base model. Non-D3
         # outputs pass through unchanged; D3-corrected energies get the
@@ -1050,19 +1125,91 @@ class DFTD3(torch.nn.Module):
         else:
             results = self._model(systems, outputs, selected_atoms)
 
-        if len(need_variants) == 0 and len(need_non_conservative_damping_keys) == 0:
+        if len(need_variants) == 0 and len(need_force_keys + need_stress_keys) == 0:
             return results
 
-        # First compute the D3 correction for energy variants, which will automatically
-        # correct the corresponding conservative forces and stress via autograd.
+        # The damping keys of the corrected energies, of their explicit gradients,
+        # and of the non-conservative outputs. The last two need the D3 forces and
+        # virials: those of the full D3 energy, and, with selected_atoms, those of the
+        # D3 energy of the selected atoms for the explicit gradients.
+        energy_damping_keys: List[str] = []
+        selected_derivative_damping_keys: List[str] = []
+        full_derivative_damping_keys: List[str] = []
         for energy_key in need_variants:
+            damping_key = self._damping_keys[energy_key]
+            if damping_key not in energy_damping_keys:
+                energy_damping_keys.append(damping_key)
+            if len(results[energy_key].block().gradients_list()) == 0:
+                continue
+            if selected_atoms is None:
+                if damping_key not in full_derivative_damping_keys:
+                    full_derivative_damping_keys.append(damping_key)
+            elif damping_key not in selected_derivative_damping_keys:
+                selected_derivative_damping_keys.append(damping_key)
+        for output_key in need_force_keys + need_stress_keys:
+            damping_key = self._damping_keys[output_key]
+            if damping_key not in full_derivative_damping_keys:
+                full_derivative_damping_keys.append(damping_key)
+
+        d3_atomic_energies = torch.jit.annotate(Dict[str, List[torch.Tensor]], {})
+        for damping_key in energy_damping_keys:
+            d3_atomic_energies[damping_key] = []
+        d3_forces = torch.jit.annotate(Dict[str, List[torch.Tensor]], {})
+        d3_virials = torch.jit.annotate(Dict[str, List[torch.Tensor]], {})
+        for damping_key in full_derivative_damping_keys:
+            d3_forces[damping_key] = []
+            d3_virials[damping_key] = []
+        d3_selected_forces = torch.jit.annotate(Dict[str, List[torch.Tensor]], {})
+        d3_selected_virials = torch.jit.annotate(Dict[str, List[torch.Tensor]], {})
+        for damping_key in selected_derivative_damping_keys:
+            d3_selected_forces[damping_key] = []
+            d3_selected_virials[damping_key] = []
+
+        for system_i, system in enumerate(systems):
+            if len(energy_damping_keys) != 0:
+                atomic_energies = self._d3_atomic_energies(system, energy_damping_keys)
+                for i, damping_key in enumerate(energy_damping_keys):
+                    d3_atomic_energies[damping_key].append(atomic_energies[i])
+            if len(full_derivative_damping_keys) != 0:
+                forces, virials = self._d3_direct_derivatives(
+                    system, full_derivative_damping_keys
+                )
+                for i, damping_key in enumerate(full_derivative_damping_keys):
+                    d3_forces[damping_key].append(forces[i])
+                    d3_virials[damping_key].append(virials[i])
+            if len(selected_derivative_damping_keys) != 0:
+                selected = self._selected_atoms_for_system(selected_atoms, system_i)
+                forces, virials = self._d3_direct_derivatives(
+                    system, selected_derivative_damping_keys, selected
+                )
+                for i, damping_key in enumerate(selected_derivative_damping_keys):
+                    d3_selected_forces[damping_key].append(forces[i])
+                    d3_selected_virials[damping_key].append(virials[i])
+
+        # the D3 forces and virials for the explicit gradients of the corrected
+        # energies
+        if selected_atoms is None:
+            d3_gradient_forces = d3_forces
+            d3_gradient_virials = d3_virials
+        else:
+            d3_gradient_forces = d3_selected_forces
+            d3_gradient_virials = d3_selected_virials
+
+        # First compute the D3 correction for energies and energy ensembles, which
+        # will automatically correct the corresponding conservative forces and
+        # stress via autograd.
+        for energy_key in need_variants:
+            damping_key = self._damping_keys[energy_key]
             energy_result = results[energy_key]
             block = energy_result.block()
             if block.samples.names == ["system"]:
                 d3_energies: List[torch.Tensor] = []
-                for system_i, system in enumerate(systems):
+                for system_i in range(len(systems)):
+                    atomic_energies = d3_atomic_energies[damping_key][system_i]
                     selected = self._selected_atoms_for_system(selected_atoms, system_i)
-                    d3_energies.append(self._d3_energy(system, energy_key, selected))
+                    if selected is not None:
+                        atomic_energies = atomic_energies.index_select(0, selected)
+                    d3_energies.append(atomic_energies.sum())
 
                 if len(d3_energies) > 0:
                     correction_by_system = torch.stack(d3_energies, dim=0)
@@ -1073,14 +1220,10 @@ class DFTD3(torch.nn.Module):
                     correction = torch.zeros_like(block.values)
 
             elif block.samples.names == ["system", "atom"]:
-                d3_atomic_energies: List[torch.Tensor] = []
-                for system in systems:
-                    d3_atomic_energies.append(
-                        self._d3_atomic_energies(system, energy_key)
+                if len(systems) > 0:
+                    correction_by_atom = torch.cat(
+                        d3_atomic_energies[damping_key], dim=0
                     )
-
-                if len(d3_atomic_energies) > 0:
-                    correction_by_atom = torch.cat(d3_atomic_energies, dim=0)
                     correction = correction_by_atom.index_select(
                         0, self._atom_sample_indices(block, systems)
                     ).reshape(-1, 1)
@@ -1093,9 +1236,16 @@ class DFTD3(torch.nn.Module):
                     "'system', 'atom' samples"
                 )
 
-            corrected_values = block.values + correction.to(
-                dtype=block.values.dtype, device=block.values.device
-            ) * unit_conversion_factor("hartree", self._energy_units[energy_key])
+            # the correction has a single column, which is added to every member of
+            # an ensemble
+            hartree_to_energy = unit_conversion_factor(
+                "hartree", self._energy_units[energy_key]
+            )
+            corrected_values = (
+                block.values
+                + correction.to(dtype=block.values.dtype, device=block.values.device)
+                * hartree_to_energy
+            )
 
             corrected_block = TensorBlock(
                 values=corrected_values,
@@ -1103,29 +1253,74 @@ class DFTD3(torch.nn.Module):
                 components=block.components,
                 properties=block.properties,
             )
-            results[energy_key] = TensorMap(energy_result.keys, [corrected_block])
 
-        # Calculate the corrections for non-conservative forces and stresses
-        non_conservative_forces = torch.jit.annotate(Dict[str, List[torch.Tensor]], {})
-        non_conservative_stresses = torch.jit.annotate(
-            Dict[str, List[torch.Tensor]], {}
-        )
-        for damping_key in need_non_conservative_damping_keys:
-            d3_forces: List[torch.Tensor] = []
-            d3_stresses: List[torch.Tensor] = []
-            for system in systems:
-                force, stress = self._d3_direct_derivatives(system, damping_key)
-                d3_forces.append(force)
-                d3_stresses.append(stress)
-            non_conservative_forces[damping_key] = d3_forces
-            non_conservative_stresses[damping_key] = d3_stresses
+            for parameter in block.gradients_list():
+                if block.samples.names != ["system"]:
+                    raise NotImplementedError(
+                        "DFTD3 only supports explicit gradients of per-system "
+                        "corrected energies"
+                    )
+
+                gradient = block.gradient(parameter)
+                gradient_samples = gradient.samples.values.to(torch.int64)
+                if parameter == "positions":
+                    # the gradient is minus the force, and its samples are
+                    # ("sample", "system", "atom")
+                    offsets = torch.jit.annotate(List[int], [])
+                    offset = 0
+                    for system in systems:
+                        offsets.append(offset)
+                        offset += system.positions.shape[0]
+                    offset_tensor = torch.tensor(
+                        offsets, dtype=torch.int64, device=gradient_samples.device
+                    )
+                    atom_indices = (
+                        offset_tensor[gradient_samples[:, 1]] + gradient_samples[:, 2]
+                    )
+                    d3_gradient = -torch.cat(d3_gradient_forces[damping_key], dim=0)
+                    d3_gradient = d3_gradient.index_select(0, atom_indices).reshape(
+                        -1, 3, 1
+                    )
+                elif parameter == "strain":
+                    # the gradient is the virial, and its samples are ("sample",),
+                    # the rows of the energy block
+                    system_indices = self._system_sample_indices(block)
+                    system_indices = system_indices[gradient_samples[:, 0]]
+                    d3_gradient = torch.stack(d3_gradient_virials[damping_key], dim=0)
+                    d3_gradient = d3_gradient.index_select(0, system_indices).reshape(
+                        -1, 3, 3, 1
+                    )
+                else:
+                    raise NotImplementedError(
+                        "DFTD3 can not correct the '"
+                        + parameter
+                        + "' gradient of '"
+                        + energy_key
+                        + "'"
+                    )
+
+                corrected_block.add_gradient(
+                    parameter,
+                    TensorBlock(
+                        values=gradient.values
+                        + d3_gradient.to(
+                            dtype=gradient.values.dtype, device=gradient.values.device
+                        )
+                        * hartree_to_energy,
+                        samples=gradient.samples,
+                        components=gradient.components,
+                        properties=gradient.properties,
+                    ),
+                )
+
+            results[energy_key] = TensorMap(energy_result.keys, [corrected_block])
 
         # Add the non-conservative corrections to the base model's forces and stress.
         for force_key in need_force_keys:
-            damping_key = self._force_damping_keys[force_key]
+            damping_key = self._damping_keys[force_key]
             force_result = results[force_key]
             block = force_result.block()
-            correction_by_atom = torch.cat(non_conservative_forces[damping_key], dim=0)
+            correction_by_atom = torch.cat(d3_forces[damping_key], dim=0)
             correction = correction_by_atom.index_select(
                 0, self._atom_sample_indices(block, systems)
             ).reshape(-1, 3, 1)
@@ -1142,12 +1337,18 @@ class DFTD3(torch.nn.Module):
             results[force_key] = TensorMap(force_result.keys, [corrected_block])
 
         for stress_key in need_stress_keys:
-            damping_key = self._stress_damping_keys[stress_key]
+            damping_key = self._damping_keys[stress_key]
             stress_result = results[stress_key]
             block = stress_result.block()
-            correction_by_system = torch.stack(
-                non_conservative_stresses[damping_key], dim=0
-            )
+            d3_stresses: List[torch.Tensor] = []
+            for system_i, system in enumerate(systems):
+                virial = d3_virials[damping_key][system_i]
+                volume = torch.abs(torch.linalg.det(system.cell))
+                if volume > 0.0:
+                    d3_stresses.append(virial / volume)
+                else:
+                    d3_stresses.append(torch.zeros_like(virial))
+            correction_by_system = torch.stack(d3_stresses, dim=0)
             correction = correction_by_system.index_select(
                 0, self._system_sample_indices(block)
             ).unsqueeze(-1)
