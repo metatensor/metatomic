@@ -735,14 +735,14 @@ def _get_requested_neighbor_lists(
 ):
     if hasattr(module, "requested_neighbor_lists"):
         for new_options in module.requested_neighbor_lists():
-            new_options.add_requestor(module_name)
+            new_options.add_request(module_name)
 
             already_requested = False
             for existing in requested:
                 if existing == new_options:
                     already_requested = True
-                    for requestor in new_options.requestors():
-                        existing.add_requestor(requestor)
+                    for request in new_options.requested_by:
+                        existing.add_request(request)
 
             if not already_requested:
                 if new_options.length_unit not in ["", length_unit]:

@@ -142,6 +142,10 @@ fn pair_list_options_from_legacy_json(value: &JsonValue) -> Result<PairListOptio
     value["type"] = "metatomic_pair_list_options".into();
     value["cutoff"] = format!("{:#x}", cutoff_bits).into();
 
+    if value.has_key("requestors") {
+        value["requested_by"] = value.remove("requestors");
+    }
+
     return PairListOptions::try_from(&value);
 }
 
@@ -243,7 +247,7 @@ mod tests {
         );
         assert_eq!(pbc, ndarray::arr1(&[true, true, false]));
 
-        let options = PairListOptions { cutoff: 5.5, full_list: true, strict: true, requestors: vec![] };
+        let options = PairListOptions { cutoff: 5.5, full_list: true, strict: true, requested_by: vec![] };
         let pairs = system.get_pairs(&options).unwrap();
         assert_eq!(pairs.samples().names(), ["first_atom", "second_atom", "cell_shift_a", "cell_shift_b", "cell_shift_c"]);
         assert_eq!(pairs.samples().count(), 28);
@@ -251,8 +255,8 @@ mod tests {
 
         let options = system.known_pairs();
         assert_eq!(options.len(), 1);
-        // requestors are not used when looking up pairs, but are stored in the file
-        assert_eq!(options[0].requestors, ["some requestor", "another one with UTF8 Θµ"]);
+        // `requested_by` is not used when looking up pairs, but it is stored in the file
+        assert_eq!(options[0].requested_by, ["some requestor", "another one with UTF8 Θµ"]);
 
         assert_eq!(system.known_custom_data(), vec!["custom::data"]);
         let custom = system.get_custom_data("custom::data").unwrap();
@@ -318,7 +322,7 @@ mod tests {
             cutoff: 3.5,
             full_list: true,
             strict: false,
-            requestors: vec![],
+            requested_by: vec![],
         };
         assert!(loaded.get_pairs(&options).is_some());
         assert!(loaded.get_custom_data("custom::data/name").is_ok());

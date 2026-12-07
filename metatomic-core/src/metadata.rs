@@ -35,7 +35,7 @@ pub struct PairListOptions {
     /// (non-strict)
     pub strict: bool,
     /// List of strings describing who requested this pair list
-    pub requestors: Vec<String>,
+    pub requested_by: Vec<String>,
 }
 
 impl std::cmp::PartialEq for PairListOptions {
@@ -70,7 +70,7 @@ impl From<PairListOptions> for JsonValue {
         result["cutoff"] = f64_to_hex_json(value.cutoff);
         result["full_list"] = value.full_list.into();
         result["strict"] = value.strict.into();
-        result["requestors"] = value.requestors.into();
+        result["requested_by"] = value.requested_by.into();
         return result;
     }
 }
@@ -110,26 +110,26 @@ impl<'a> TryFrom<&'a JsonValue> for PairListOptions {
             "'strict' in JSON for PairListOptions must be a boolean".into()
         ))?;
 
-        let mut requestors = Vec::new();
-        if value.has_key("requestors") {
-            if !value["requestors"].is_array() {
+        let mut requested_by = Vec::new();
+        if value.has_key("requested_by") {
+            if !value["requested_by"].is_array() {
                 return Err(Error::Serialization(
-                    "'requestors' in JSON for PairListOptions must be an array".into()
+                    "'requested_by' in JSON for PairListOptions must be an array".into()
                 ));
             }
 
-            for requestor in value["requestors"].members() {
-                let requestor = requestor.as_str().ok_or_else(|| Error::Serialization(
-                    "'requestors' in JSON for PairListOptions must be an array of strings".into()
+            for request in value["requested_by"].members() {
+                let request = request.as_str().ok_or_else(|| Error::Serialization(
+                    "'requested_by' in JSON for PairListOptions must be an array of strings".into()
                 ))?;
                 // ignore empty strings and duplicates, keeping first-seen order
-                if !requestor.is_empty() && !requestors.iter().any(|r| r == requestor) {
-                    requestors.push(requestor.to_string());
+                if !request.is_empty() && !requested_by.iter().any(|r| r == request) {
+                    requested_by.push(request.to_string());
                 }
             }
         }
 
-        return Ok(PairListOptions { cutoff, full_list, strict, requestors });
+        return Ok(PairListOptions { cutoff, full_list, strict, requested_by });
     }
 }
 
@@ -694,7 +694,7 @@ mod tests {
                 cutoff: 3.5,
                 full_list: true,
                 strict: false,
-                requestors: vec!["nl-1".to_string(), "nl-2".to_string()],
+                requested_by: vec!["nl-1".to_string(), "nl-2".to_string()],
             }
         }
 
@@ -712,7 +712,7 @@ mod tests {
             assert_eq!(parsed.cutoff.to_bits(), options.cutoff.to_bits());
             assert_eq!(parsed.full_list, options.full_list);
             assert_eq!(parsed.strict, options.strict);
-            assert_eq!(parsed.requestors, options.requestors);
+            assert_eq!(parsed.requested_by, options.requested_by);
         }
 
         #[test]
@@ -724,11 +724,11 @@ mod tests {
         }
 
         #[test]
-        fn requestors_are_optional() {
+        fn requested_by_is_optional() {
             let mut json: JsonValue = example().into();
-            json.remove("requestors");
+            json.remove("requested_by");
             let parsed = PairListOptions::try_from(&json).unwrap();
-            assert_eq!(parsed.requestors.len(), 0);
+            assert_eq!(parsed.requested_by.len(), 0);
         }
 
         #[test]
@@ -752,11 +752,11 @@ mod tests {
             let mut non_boolean_flag = JsonValue::from(example());
             non_boolean_flag["full_list"] = "yes".into();
 
-            let mut non_array_requestors = JsonValue::from(example());
-            non_array_requestors["requestors"] = "nl-1".into();
+            let mut non_array_requested_by = JsonValue::from(example());
+            non_array_requested_by["requested_by"] = "nl-1".into();
 
-            let mut non_string_requestor = JsonValue::from(example());
-            non_string_requestor["requestors"] = json::array![ "nl-1", 42 ];
+            let mut non_string_requested_by = JsonValue::from(example());
+            non_string_requested_by["requested_by"] = json::array![ "nl-1", 42 ];
 
             let cases = [
                 (JsonValue::from("not an object"),
@@ -777,10 +777,10 @@ mod tests {
                     "serialization error: 'cutoff' in JSON for PairListOptions must be a finite positive number"),
                 (non_boolean_flag,
                     "serialization error: 'full_list' in JSON for PairListOptions must be a boolean"),
-                (non_array_requestors,
-                    "serialization error: 'requestors' in JSON for PairListOptions must be an array"),
-                (non_string_requestor,
-                    "serialization error: 'requestors' in JSON for PairListOptions must be an array of strings"),
+                (non_array_requested_by,
+                    "serialization error: 'requested_by' in JSON for PairListOptions must be an array"),
+                (non_string_requested_by,
+                    "serialization error: 'requested_by' in JSON for PairListOptions must be an array of strings"),
             ];
 
             for (json, expected) in cases {
@@ -790,12 +790,12 @@ mod tests {
         }
 
         #[test]
-        fn requestors_skip_empty_and_duplicates() {
+        fn requested_by_skips_empty_and_duplicates() {
             let mut json: JsonValue = example().into();
-            json["requestors"] = json::array![ "a", "", "b", "a" ];
+            json["requested_by"] = json::array![ "a", "", "b", "a" ];
 
             let parsed = PairListOptions::try_from(&json).unwrap();
-            assert_eq!(parsed.requestors, vec!["a".to_string(), "b".to_string()]);
+            assert_eq!(parsed.requested_by, vec!["a".to_string(), "b".to_string()]);
         }
     }
 

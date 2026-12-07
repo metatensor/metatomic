@@ -310,15 +310,26 @@ class PairListOptions:
     """Options for the calculation of a pair list"""
 
     def __init__(
-        self, cutoff: float, full_list: bool, strict: bool, requestor: str = ""
+        self,
+        cutoff: float,
+        full_list: bool,
+        strict: bool = True,
+        requestor: str = "",
+        requested_by: Optional[List[str]] = None,
     ):
         """
         :param cutoff: spherical cutoff radius for the pair list, in the
             model units
         :param full_list: should the list be a full or half pair list
         :param strict: whether the list guarantee to have no pairs farther than cutoff
-        :param requestor: who requested this pair list, you can add additional
-            requestors later using :py:meth:`add_requestor`
+        :param requestor: who requested this pair list.
+
+            .. deprecated:: 0.2.0
+
+                Use ``requested_by`` instead.
+
+        :param requested_by: list of strings describing who requested this pair list,
+            you can add additional requests later using :py:meth:`add_request`
         """
         pass
 
@@ -364,13 +375,40 @@ class PairListOptions:
         """
         raise THIS_CODE_SHOULD_NOT_RUN
 
+    @property
+    def requested_by(self) -> List[str]:
+        """
+        List of strings describing who requested this pair list.
+
+        The returned list is a copy, use :py:meth:`add_request` to register a new
+        request.
+        """
+        raise THIS_CODE_SHOULD_NOT_RUN
+
+    def add_request(self, request: str):
+        """
+        Add ``request`` to the list of entities requesting this pair list (see
+        :py:attr:`requested_by`). Empty strings and duplicates are ignored.
+        """
+        raise THIS_CODE_SHOULD_NOT_RUN
+
     def requestors(self) -> List[str]:
-        """Get the list of modules requesting this neighbors list"""
+        """
+        Get the list of modules requesting this pair list.
+
+        .. deprecated:: 0.2.0
+
+            Use :py:attr:`requested_by` instead.
+        """
         raise THIS_CODE_SHOULD_NOT_RUN
 
     def add_requestor(self, requestor: str):
         """
-        Add another ``requestor`` to the list of modules requesting this neighbors list
+        Add another ``requestor`` to the list of modules requesting this pair list.
+
+        .. deprecated:: 0.2.0
+
+            Use :py:meth:`add_request` instead.
         """
         raise THIS_CODE_SHOULD_NOT_RUN
 

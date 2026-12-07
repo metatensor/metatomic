@@ -16,6 +16,14 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 ### Removed
 -->
 
+### Changed
+
+- `PairListOptions.requestors()` and `PairListOptions.add_requestor()` are
+  deprecated, use the `PairListOptions.requested_by` property and
+  `PairListOptions.add_request()` instead. The `requestor` argument of the
+  `PairListOptions` constructor is deprecated, use the new `requested_by`
+  argument (taking a list of strings) instead.
+
 ## [Version 0.1.20](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.20) - 2026-12-01
 
 ### Added

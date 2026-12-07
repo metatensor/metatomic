@@ -5,6 +5,8 @@ from metatensor_torch import Labels, TensorBlock
 
 from metatomic_torch import PairListOptions, System, register_autograd_neighbors
 
+from ._tests_utils import torchscript_warning
+
 
 ALL_DEVICES = ["cpu"]
 if torch.cuda.is_available():
@@ -12,23 +14,27 @@ if torch.cuda.is_available():
 
 
 def test_pair_list_options():
-    options = PairListOptions(3.4, True, True, "hello")
+    options = PairListOptions(3.4, True, True, requested_by=["hello"])
 
     assert options.cutoff == 3.4
     assert options.full_list
     assert options.strict
-    assert options.requestors() == ["hello"]
+    assert options.requested_by == ["hello"]
 
-    options.add_requestor("another one")
-    assert options.requestors() == ["hello", "another one"]
+    options.add_request("another one")
+    assert options.requested_by == ["hello", "another one"]
 
-    # No empty requestors, no duplicated requestors
-    options.add_requestor("")
-    options.add_requestor("hello")
-    assert options.requestors() == ["hello", "another one"]
+    # No empty requests, no duplicated requests
+    options.add_request("")
+    options.add_request("hello")
+    assert options.requested_by == ["hello", "another one"]
 
-    assert PairListOptions(3.4, True, True, "a") == PairListOptions(
-        3.4, True, True, "b"
+    # the returned list is a copy
+    options.requested_by.append("nope")
+    assert options.requested_by == ["hello", "another one"]
+
+    assert PairListOptions(3.4, True, True, requested_by=["a"]) == PairListOptions(
+        3.4, True, True, requested_by=["b"]
     )
     assert PairListOptions(3.4, True, True) != PairListOptions(3.4, False, True)
     assert PairListOptions(3.4, False, True) != PairListOptions(3.4, False, False)
@@ -47,6 +53,44 @@ def test_pair_list_options():
 """
 
     assert repr(options) == expected
+
+
+def test_pair_list_options_deprecated(capfd):
+    # make sure the warning is emitted every time, since these functions are
+    # otherwise only deprecated once per process
+    torch.set_warn_always(True)
+    try:
+        message = (
+            "the `requestor` argument of `PairListOptions` is deprecated and will "
+            "be removed in a future version, use `requested_by` instead"
+        )
+        # warnings from the constructor are printed instead of being translated to
+        # Python warnings
+        with torchscript_warning(capfd, match=message, printed=True):
+            options = PairListOptions(3.4, True, True, "hello")
+        assert options.requested_by == ["hello"]
+
+        with torchscript_warning(capfd, match=message, printed=True):
+            options = PairListOptions(
+                3.4, True, True, requestor="hello", requested_by=["first"]
+            )
+        assert options.requested_by == ["first", "hello"]
+
+        message = (
+            "`PairListOptions.add_requestor\\(\\)` is deprecated and will be removed "
+            "in a future version, use `PairListOptions.add_request\\(\\)` instead"
+        )
+        with pytest.warns(DeprecationWarning, match=message):
+            options.add_requestor("another one")
+
+        message = (
+            "`PairListOptions.requestors\\(\\)` is deprecated and will be removed "
+            "in a future version, use `PairListOptions.requested_by` instead"
+        )
+        with pytest.warns(DeprecationWarning, match=message):
+            assert options.requestors() == ["first", "hello", "another one"]
+    finally:
+        torch.set_warn_always(False)
 
 
 def compute_neighbors_with_vesin(system, options):

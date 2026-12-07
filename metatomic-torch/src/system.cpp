@@ -29,15 +29,16 @@ PairListOptionsHolder::PairListOptionsHolder(
     double cutoff,
     bool full_list,
     bool strict,
-    std::string requestor
+    std::vector<std::string> requested_by
 ): options_(metatomic::PairListOptions::Builder().cutoff(cutoff).full_list(full_list).strict(strict).build())
 {
-    this->add_requestor(std::move(requestor));
+    for (auto& request: requested_by) {
+        this->add_request(std::move(request));
+    }
 }
 
-
-void PairListOptionsHolder::add_requestor(std::string requestor) {
-    options_.add_requestor(std::move(requestor));
+void PairListOptionsHolder::add_request(std::string request) {
+    options_.add_request(std::move(request));
 }
 
 void PairListOptionsHolder::set_length_unit(std::string length_unit) {
@@ -59,11 +60,11 @@ std::string PairListOptionsHolder::repr() const {
     ss << "\n    full_list: " << (this->full_list() ? "True" : "False") << "\n";
     ss << "    strict: " << (this->strict() ? "True" : "False") << "\n";
 
-    auto requestors = this->requestors();
-    if (!requestors.empty()) {
+    auto requested_by = this->requested_by();
+    if (!requested_by.empty()) {
         ss << "    requested by:\n";
-        for (const auto& requestor: requestors) {
-            ss << "        - " << requestor << "\n";
+        for (const auto& request: requested_by) {
+            ss << "        - " << request << "\n";
         }
     }
 
@@ -98,6 +99,11 @@ PairListOptions PairListOptionsHolder::from_json(const std::string& json) {
 
         data.erase("class");
         data["type"] = "metatomic_pair_list_options";
+
+        if (data.contains("requestors")) {
+            data["requested_by"] = std::move(data["requestors"]);
+            data.erase("requestors");
+        }
 
         if (data.contains("cutoff")) {
             auto cutoff = data["cutoff"].get<int64_t>();
