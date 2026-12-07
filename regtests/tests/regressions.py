@@ -28,10 +28,6 @@ LEGACY_MODEL_REFUSALS = {
     "pet-mad-dos-v1.0": "this model does not declare a length unit",
 }
 
-# metatomic-torch named the properties of these outputs after their deprecated name,
-# LegacyModel names them after the current one
-DEPRECATED_PROPERTIES = {"non_conservative_force": "non_conservative_forces"}
-
 
 def _print_block_mismatches(prefix, block, expected_block, rtol, atol, max_elements):
     """
@@ -134,12 +130,6 @@ def test_regression(case):
 
     for name in input.outputs:
         reference = expected[name]
-        deprecated = DEPRECATED_PROPERTIES.get(name)
-        if reference.property_names == [deprecated]:
-            reference = metatensor.rename_dimension(
-                reference, "properties", deprecated, name
-            )
-
         try:
             metatensor.allclose_raise(
                 outputs[name],
