@@ -48,7 +48,9 @@ inline void stream_synchronize(DLDevice device, std::optional<int64_t> stream) {
 /// convert the model to a `mta_model_t` with `BaseModel::to_mta_model`.
 class BaseModel {
 public:
-    virtual ~BaseModel() = default;
+    virtual ~BaseModel() {
+        (void)reserved_;
+    }
 
     /// Get the capabilities of this model.
     virtual ModelCapabilities capabilities() const = 0;
@@ -119,6 +121,11 @@ public:
     /// @param model model to take a view of
     /// @return a non-owning `mta_model_t` view of `model`
     static mta_model_t mta_model_view(BaseModel& model);
+
+private:
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[16] = {};
 };
 
 /// RAII wrapper around an existing `mta_model_t`.
@@ -131,8 +138,9 @@ public:
     /// Wrap an existing `mta_model_t`, taking ownership of it.
     ///
     /// @param model model to wrap
-    explicit ExternalModel(mta_model_t model):
-        model_(model) {}
+    explicit ExternalModel(mta_model_t model): model_(model) {
+        (void)reserved_;
+    }
 
     ~ExternalModel() override {
         if (model_.unload != nullptr) {
@@ -316,6 +324,10 @@ private:
     }
 
     mta_model_t model_ = mta_model_t{};
+
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[16] = {};
 };
 
 inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {

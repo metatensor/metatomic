@@ -122,6 +122,8 @@ class PairListOptions final {
 private:
     /// Cutoff radius for this pair list in the length unit of the model
     double cutoff_;
+    /// List of strings describing who requested this pair list
+    std::vector<std::string> requested_by_;
     /// Whether the list is a full list (contains both the pair `i -> j` and `j -> i`)
     /// or a half list (contains only `i -> j`)
     bool full_list_;
@@ -129,8 +131,10 @@ private:
     /// included (strict) or may also include pairs slightly beyond the cutoff
     /// (non-strict)
     bool strict_ = true;
-    /// List of strings describing who requested this pair list
-    std::vector<std::string> requested_by_;
+
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[30] = {};
 
     PairListOptions(
         double cutoff,
@@ -139,10 +143,12 @@ private:
         std::vector<std::string> requested_by
     ):
         cutoff_(cutoff),
+        requested_by_(std::move(requested_by)),
         full_list_(full_list),
-        strict_(strict),
-        requested_by_(std::move(requested_by))
-    {}
+        strict_(strict)
+    {
+        (void)reserved_;
+    }
 
 public:
     /// Get the cutoff radius for this pair list.
@@ -223,9 +229,13 @@ public:
     class Builder {
     private:
         std::optional<double> cutoff_;
+        std::vector<std::string> requested_by_;
         std::optional<bool> full_list_;
         bool strict_ = true;
-        std::vector<std::string> requested_by_;
+
+        /// reserved space for future expansion of the class without breaking
+        /// ABI compatibility
+        uint8_t reserved_[29] = {};
 
         /// Validate that `value` is a finite positive number
         ///
@@ -250,6 +260,11 @@ public:
         friend class PairListOptions;
 
     public:
+        /// Create a new, empty `Builder`
+        Builder() {
+            (void)reserved_;
+        }
+
         /// Set the cutoff radius for this pair list.
         ///
         /// @throw metatomic::Error if the value is not a finite positive number.
@@ -406,6 +421,10 @@ public:
         /// the source code repository or a paper describing the software.
         std::vector<std::string> implementation_;
 
+        /// reserved space for future expansion of the class without breaking
+        /// ABI compatibility
+        uint8_t reserved_[32] = {};
+
         // Private constructor
         References(
             std::vector<std::string> model,
@@ -414,7 +433,9 @@ public:
         ) : model_(details::remove_empty(std::move(model))),
             architecture_(details::remove_empty(std::move(architecture))),
             implementation_(details::remove_empty(std::move(implementation)))
-        {}
+        {
+            (void)reserved_;
+        }
 
         friend class ModelMetadata;
     public:
@@ -488,7 +509,16 @@ public:
             std::vector<std::string> architecture_;
             std::vector<std::string> implementation_;
 
+            /// reserved space for future expansion of the class without
+            /// breaking ABI compatibility
+            uint8_t reserved_[32] = {};
+
         public:
+            /// Create a new, empty `Builder`
+            Builder() {
+                (void)reserved_;
+            }
+
             /// Set the references about the model as a whole.
             Builder& model(std::vector<std::string> value) {
                 model_ = std::move(value);
@@ -553,6 +583,10 @@ private:
     // BTreeMap in Rust is an ordered map
     std::map<std::string, std::string> extra_;
 
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[64] = {};
+
     /// Private constructor
     ModelMetadata(
         std::string name,
@@ -565,7 +599,9 @@ private:
         description_(std::move(description)),
         references_(std::move(references)),
         extra_(std::move(extra))
-    {}
+    {
+        (void)reserved_;
+    }
 
 public:
     /// Get the name of the model.
@@ -641,7 +677,16 @@ public:
         References::Builder references_builder_;
         std::map<std::string, std::string> extra_;
 
+        /// reserved space for future expansion of the class without breaking
+        /// ABI compatibility
+        uint8_t reserved_[64] = {};
+
     public:
+        /// Create a new, empty `Builder`
+        Builder() {
+            (void)reserved_;
+        }
+
         /// Set the name of the model.
         Builder& name(std::string value) {
             name_ = std::move(value);
@@ -887,14 +932,18 @@ private:
     std::string name_;
     /// Unit of the quantity
     std::string unit_;
-    /// The kind of samples this quantity is associated with
-    SampleKind sample_kind_;
     /// List of gradients for this quantity
     std::vector<Gradients> gradients_;
     /// Description of the quantity, used to provide more details about the
     /// quantity, especially when a model defines multiple variants of the same
     /// quantity. An empty string is treated as no description.
     std::string description_;
+    /// The kind of samples this quantity is associated with
+    SampleKind sample_kind_;
+
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[28] = {};
 
     // Private constructor
     Quantity(
@@ -905,10 +954,12 @@ private:
         std::string description
     ) : name_(std::move(name)),
         unit_(std::move(unit)),
-        sample_kind_(sample_kind),
         gradients_(details::remove_duplicates(std::move(gradients))),
-        description_(std::move(description))
-    {}
+        description_(std::move(description)),
+        sample_kind_(sample_kind)
+    {
+        (void)reserved_;
+    }
 
 public:
     /// Get the name of this quantity.
@@ -1003,7 +1054,16 @@ public:
         std::vector<Gradients> gradients_;
         std::string description_;
 
+        /// reserved space for future expansion of the class without breaking
+        /// ABI compatibility
+        uint8_t reserved_[32] = {};
+
     public:
+        /// Create a new, empty `Builder`
+        Builder() {
+            (void)reserved_;
+        }
+
         /// Set the name of this quantity.
         Builder& name(std::string value) {
             name_ = std::move(value);
@@ -1113,6 +1173,10 @@ private:
     /// The data type of the model, used for all inputs and outputs.
     DType dtype_;
 
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[60] = {};
+
     /// Validate that `value` is non-negative (and not NaN), throwing
     /// `metatomic::Error` otherwise. Used by both the class setters and the
     /// `Builder` setters so validation lives in a single place.
@@ -1135,7 +1199,10 @@ private:
         interaction_range_(interaction_range),
         length_unit_(std::move(length_unit)),
         supported_devices_(details::remove_duplicates(std::move(supported_devices))),
-        dtype_(dtype) {}
+        dtype_(dtype)
+    {
+        (void)reserved_;
+    }
 
 public:
     /// Get the list of outputs this model can provide.
@@ -1250,7 +1317,16 @@ public:
         std::optional<std::vector<Device>> supported_devices_;
         std::optional<DType> dtype_;
 
+        /// reserved space for future expansion of the class without breaking
+        /// ABI compatibility
+        uint8_t reserved_[64] = {};
+
     public:
+        /// Create a new, empty `Builder`
+        Builder() {
+            (void)reserved_;
+        }
+
         /// Set the list of outputs this model can provide.
         Builder& outputs(std::vector<Quantity> value) {
             outputs_ = std::move(value);
