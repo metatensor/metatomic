@@ -453,6 +453,50 @@ class _AtomFeatureModel(torch.nn.Module):
         return result
 
 
+class _AtomTypeFeatureModel(torch.nn.Module):
+    """A simple model with one block per atomic type present in the call."""
+
+    def __init__(self, atomic_types: Optional[List[int]] = None):
+        super().__init__()
+        self.atomic_types = atomic_types
+
+    def forward(
+        self,
+        systems: List[System],
+        outputs: Dict[str, ModelOutput],
+        selected_atoms: Optional[Labels],
+    ) -> Dict[str, TensorMap]:
+        types = torch.cat([system.types for system in systems])
+        x = torch.cat([system.positions[:, :1] for system in systems])
+        samples = torch.cat(
+            [
+                torch.stack(
+                    [torch.full_like(system.types, i), torch.arange(len(system))], dim=1
+                )
+                for i, system in enumerate(systems)
+            ]
+        )
+        atom_types = torch.unique(types)
+        if self.atomic_types is not None:
+            atom_types = torch.tensor(self.atomic_types, dtype=torch.int32)
+        blocks: List[TensorBlock] = []
+        for atom_type in atom_types:
+            mask = types == atom_type
+            blocks.append(
+                TensorBlock(
+                    x[mask],
+                    Labels(["system", "atom"], samples[mask]),
+                    [],
+                    Labels.range("feature", 1),
+                )
+            )
+        tensor = TensorMap(Labels("atom_type", atom_types.reshape(-1, 1)), blocks)
+        result = torch.jit.annotate(Dict[str, TensorMap], {})
+        for output_name in outputs:
+            result[output_name] = tensor
+        return result
+
+
 class _DegreeSevenEnergyModel(torch.nn.Module):
     """Return an odd degree-seven response with a degree-fourteen square."""
 
@@ -1166,6 +1210,63 @@ class TestSymmetrizedModelForward:
             (system.positions.square().sum(dim=1) / 3.0).reshape(-1, 1),
             atol=1.0e-12,
         )
+
+    def test_keys_of_other_systems_in_the_same_call(self):
+        """Check outputs with one block per atomic type of the whole model call."""
+        systems = [
+            System(
+                types=torch.tensor(types),
+                positions=torch.tensor(positions, dtype=torch.float64),
+                cell=torch.zeros((3, 3), dtype=torch.float64),
+                pbc=torch.tensor([False, False, False]),
+            )
+            for types, positions in [
+                ([1, 1], [[1.0, 2.0, 3.0], [0.0, 1.0, 0.0]]),
+                ([1, 6], [[0.0, 0.0, 3.0], [4.0, 5.0, 6.0]]),
+            ]
+        ]
+        outputs = {"o3::variance::feature": ModelOutput(sample_kind="atom")}
+        # <x^2> - <x>^2 = |r|^2 / 3
+        expected = torch.cat([s.positions for s in systems]).square().sum(1) / 3
+
+        for atomic_types, keys in [(None, [[1], [6]]), ([1, 6, 7], [[1], [6], [7]])]:
+            model = SymmetrizedModel(
+                _AtomTypeFeatureModel(atomic_types),
+                max_angular_momentum_target=0,
+                max_angular_momentum_grid=2,
+                batch_size=5,
+            )
+            variance = model(systems, outputs, None)["o3::variance::feature"]
+
+            assert variance.keys.values.tolist() == keys
+            hydrogen = variance.block({"atom_type": 1})
+            assert hydrogen.samples.values.tolist() == [[0, 0], [0, 1], [1, 0]]
+            assert torch.allclose(hydrogen.values, expected[:3].reshape(-1, 1))
+            carbon = variance.block({"atom_type": 6})
+            assert carbon.samples.values.tolist() == [[1, 1]]
+            assert torch.allclose(carbon.values, expected[3:].reshape(-1, 1))
+
+    def test_outputs_without_blocks(self):
+        """Check outputs of a model which gives no blocks at all."""
+        system = System(
+            types=torch.tensor([1, 1]),
+            positions=torch.tensor(
+                [[1.0, 2.0, 3.0], [0.0, 1.0, 0.0]], dtype=torch.float64
+            ),
+            cell=torch.zeros((3, 3), dtype=torch.float64),
+            pbc=torch.tensor([False, False, False]),
+        )
+        model = SymmetrizedModel(
+            _AtomTypeFeatureModel([]),
+            max_angular_momentum_target=0,
+            max_angular_momentum_grid=2,
+            batch_size=5,
+        )
+        for name in ["feature", "o3::variance::feature"]:
+            outputs = {name: ModelOutput(sample_kind="atom")}
+            result = model([system], outputs, None)[name]
+            assert result.keys.names == ["atom_type"]
+            assert len(result.keys) == 0
 
     def test_selected_atoms_excludes_unselected_input_systems(self):
         """Selecting only from System 1 must not create samples for System 0."""
