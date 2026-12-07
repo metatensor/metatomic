@@ -147,7 +147,7 @@ static mta_system_t* create_system_for_tutorial() {
         " \"cutoff\": \"0x4008000000000000\","
         " \"full_list\": true,"
         " \"strict\": false,"
-        " \"requestors\": [\"tutorial\"]}";
+        " \"requested_by\": [\"tutorial\"]}";
 
     status = mta_system_add_pairs(system, options, pairs);
     if (status != MTA_SUCCESS) {
@@ -373,7 +373,7 @@ const char* pair_options =
     " \"cutoff\": \"0x4008000000000000\","
     " \"full_list\": true,"
     " \"strict\": false,"
-    " \"requestors\": [\"tutorial\"]}";
+    " \"requested_by\": [\"tutorial\"]}";
 
 // The block returned by this function is a borrowed view, do not free it.
 const mts_block_t* pairs = NULL;

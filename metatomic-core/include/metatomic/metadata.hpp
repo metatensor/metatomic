@@ -130,15 +130,19 @@ private:
     /// (non-strict)
     bool strict_ = true;
     /// List of strings describing who requested this pair list
-    std::vector<std::string> requestors_;
+    std::vector<std::string> requested_by_;
 
     PairListOptions(
         double cutoff,
         bool full_list,
         bool strict,
-        std::vector<std::string> requestors
-    ) : cutoff_(cutoff), full_list_(full_list),
-        strict_(strict), requestors_(std::move(requestors)) {}
+        std::vector<std::string> requested_by
+    ):
+        cutoff_(cutoff),
+        full_list_(full_list),
+        strict_(strict),
+        requested_by_(std::move(requested_by))
+    {}
 
 public:
     /// Get the cutoff radius for this pair list.
@@ -156,9 +160,9 @@ public:
         return strict_;
     }
 
-    /// Get the list of requestors for this pair list.
-    const std::vector<std::string>& requestors() const {
-        return requestors_;
+    /// Get the list of strings describing who requested this pair list.
+    const std::vector<std::string>& requested_by() const {
+        return requested_by_;
     }
 
     /// Set the cutoff radius for this pair list.
@@ -179,24 +183,25 @@ public:
         strict_ = value;
     }
 
-    /// Set the list of requestors for this pair list.
+    /// Set the list of strings describing who requested this pair list.
     ///
     /// Empty strings and duplicates are ignored, keeping first-seen order.
-    void set_requestors(std::vector<std::string> value) {
-        requestors_.clear();
-        for (auto& requestor: value) {
-            Builder::add_requestor_to(requestors_, std::move(requestor));
+    void set_requested_by(std::vector<std::string> value) {
+        requested_by_.clear();
+        for (auto& request: value) {
+            Builder::add_request_to(requested_by_, std::move(request));
         }
     }
 
-    /// Add a new requestor to the list for these `PairListOptions`.
-    void add_requestor(std::string requestor) {
-        Builder::add_requestor_to(requestors_, std::move(requestor));
+    /// Register a new request for these `PairListOptions`, adding `request`
+    /// to `requested_by()`. Empty strings and duplicates are ignored.
+    void add_request(std::string request) {
+        Builder::add_request_to(requested_by_, std::move(request));
     }
 
     /// Check if two `PairListOptions` are equal.
     ///
-    /// The list of requestors is ignored when checking for equality.
+    /// The `requested_by` list is ignored when checking for equality.
     bool operator==(const PairListOptions& other) const {
         return cutoff_ == other.cutoff_ &&
                 full_list_ == other.full_list_ &&
@@ -205,7 +210,7 @@ public:
 
     /// Check if two `PairListOptions` are different.
     ///
-    /// The list of requestors is ignored when checking for equality.
+    /// The `requested_by` list is ignored when checking for equality.
     bool operator!=(const PairListOptions& other) const {
         return !(*this == other);
     }
@@ -220,7 +225,7 @@ public:
         std::optional<double> cutoff_;
         std::optional<bool> full_list_;
         bool strict_ = true;
-        std::vector<std::string> requestors_;
+        std::vector<std::string> requested_by_;
 
         /// Validate that `value` is a finite positive number
         ///
@@ -231,14 +236,14 @@ public:
             }
         }
 
-        /// Add `requestor` to `requestors_`, ignoring empty strings and
+        /// Add `request` to `requested_by`, ignoring empty strings and
         /// duplicates, keeping first-seen order.
         ///
-        /// @param requestors the list of requestors to add to
-        /// @param requestor the requestor to add
-        static void add_requestor_to(std::vector<std::string>& requestors, std::string requestor) {
-            if (!requestor.empty() && std::find(requestors.begin(), requestors.end(), requestor) == requestors.end()) {
-                requestors.emplace_back(std::move(requestor));
+        /// @param requested_by the list of requests to add to
+        /// @param request the request to add
+        static void add_request_to(std::vector<std::string>& requested_by, std::string request) {
+            if (!request.empty() && std::find(requested_by.begin(), requested_by.end(), request) == requested_by.end()) {
+                requested_by.emplace_back(std::move(request));
             }
         }
 
@@ -266,22 +271,22 @@ public:
             return *this;
         }
 
-        /// Set the list of requestors for this pair list.
+        /// Set the list of strings describing who requested this pair list.
         ///
         /// Empty strings and duplicates are ignored, keeping first-seen order.
-        Builder& requestors(std::vector<std::string> value) {
-            requestors_.clear();
-            for (auto& requestor: value) {
-                add_requestor_to(requestors_, std::move(requestor));
+        Builder& requested_by(std::vector<std::string> value) {
+            requested_by_.clear();
+            for (auto& request: value) {
+                add_request_to(requested_by_, std::move(request));
             }
             return *this;
         }
 
-        /// Add a requestor to the list.
+        /// Add a request to the `requested_by` list.
         ///
         /// Empty strings and duplicates are ignored, keeping first-seen order.
-        Builder& add_requestor(std::string requestor) {
-            add_requestor_to(requestors_, std::move(requestor));
+        Builder& add_request(std::string request) {
+            add_request_to(requested_by_, std::move(request));
             return *this;
         }
 
@@ -303,7 +308,7 @@ public:
                 cutoff_.value(),
                 full_list_.value(),
                 strict_,
-                std::move(requestors_)
+                std::move(requested_by_)
             );
         }
     };
@@ -321,7 +326,7 @@ inline void to_json(nlohmann::json& j, const PairListOptions& p){
         {"cutoff", details::f64_to_hex(p.cutoff())},
         {"full_list", p.full_list()},
         {"strict", p.strict()},
-        {"requestors", p.requestors()},
+        {"requested_by", p.requested_by()},
     };
 }
 
@@ -360,16 +365,16 @@ inline PairListOptions from_json(
         .full_list(full_list)
         .strict(strict);
 
-    if (j.contains("requestors")) {
-        if (!j["requestors"].is_array()) {
-            throw metatomic::Error("'requestors' in JSON for PairListOptions must be an array");
+    if (j.contains("requested_by")) {
+        if (!j["requested_by"].is_array()) {
+            throw metatomic::Error("'requested_by' in JSON for PairListOptions must be an array");
         }
 
-        for (const auto& requestor : j["requestors"]) {
-            if (!requestor.is_string()) {
-                throw metatomic::Error("'requestors' in JSON for PairListOptions must be an array of strings");
+        for (const auto& request : j["requested_by"]) {
+            if (!request.is_string()) {
+                throw metatomic::Error("'requested_by' in JSON for PairListOptions must be an array of strings");
             }
-            p.add_requestor(requestor.get<std::string>());
+            p.add_request(request.get<std::string>());
         }
     }
 

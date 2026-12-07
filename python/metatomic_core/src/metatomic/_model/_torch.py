@@ -386,14 +386,14 @@ class TorchModel(BaseModel, torch.nn.Module):
                     cutoff=new_options.cutoff,
                     full_list=new_options.full_list,
                     strict=new_options.strict,
-                    requestors=new_options.requestors,
+                    requested_by=new_options.requested_by,
                 )
-                new_options.add_requestor(module_name)
+                new_options.add_request(module_name)
 
                 for existing in requested:
                     if existing == new_options:
-                        for requestor in new_options.requestors:
-                            existing.add_requestor(requestor)
+                        for request in new_options.requested_by:
+                            existing.add_request(request)
                         break
                 else:
                     requested.append(new_options)

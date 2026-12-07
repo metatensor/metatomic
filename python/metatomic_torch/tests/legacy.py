@@ -554,7 +554,7 @@ def test_plugin(tmp_path, system):
         gradients=["positions", "strain"],
     )
     (options,) = model.requested_pair_lists([request])
-    assert options.requestors == ["HarmonicPairs", "LegacyModel"]
+    assert options.requested_by == ["HarmonicPairs", "LegacyModel"]
 
     # the gradients go through the pairs the plugin gives to the model
     (energy,) = execute_model(model, [system], [request], check_consistency=True)

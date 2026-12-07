@@ -371,7 +371,7 @@ mod tests {
             cutoff: 3.5,
             full_list: true,
             strict: false,
-            requestors: vec![],
+            requested_by: vec![],
         }];
 
         let requested_inputs = vec![Quantity {
@@ -419,7 +419,7 @@ mod tests {
             cutoff: 5.0,
             full_list: false,
             strict: true,
-            requestors: vec![],
+            requested_by: vec![],
         }];
         let err = check_inputs(
             &capabilities,
@@ -432,7 +432,7 @@ mod tests {
             err.to_string(),
             "invalid parameter: missing neighbors list in the system: \
             the model requested a list for PairListOptions { cutoff: 5.0, \
-            full_list: false, strict: true, requestors: [] }, but it was not \
+            full_list: false, strict: true, requested_by: [] }, but it was not \
             provided in the system"
         );
 
