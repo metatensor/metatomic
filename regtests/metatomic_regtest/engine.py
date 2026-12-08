@@ -160,48 +160,11 @@ def _build_systems(
     return systems
 
 
-def _numpy_block(block: metatensor.TensorBlock) -> metatensor.TensorBlock:
-    """
-    Copy a block of the outputs with numpy values, in the layout of the references.
-
-    The legacy plugin can give torch values, and ``metatensor.allclose`` needs both
-    sides to use the same array type.
-    """
-    values = block.values
-    if hasattr(values, "detach"):
-        values = values.detach().cpu().numpy()
-
-    result = metatensor.TensorBlock(
-        values=np.asarray(values),
-        samples=block.samples,
-        components=block.components,
-        properties=block.properties,
-    )
-
-    for parameter, gradient in block.gradients():
-        gradient = _numpy_block(gradient)
-        if parameter == "positions":
-            # metatomic-core gives the system of each atom in the gradient samples,
-            # the references use the ("sample", "atom") samples of metatomic-torch
-            gradient = metatensor.TensorBlock(
-                values=gradient.values,
-                samples=metatensor.Labels(
-                    ["sample", "atom"], gradient.samples.values[:, [0, 2]]
-                ),
-                components=gradient.components,
-                properties=gradient.properties,
-            )
-        result.add_gradient(parameter, gradient)
-
-    return result
-
-
 def run_model(
     model: metatomic.BaseModel, input: Input
 ) -> Dict[str, metatensor.TensorMap]:
     """
-    Run a model loaded with :py:func:`load_model` with ``execute_model``, with numpy
-    values to compare them with the references.
+    Run a model loaded with :py:func:`load_model` with ``execute_model``.
     """
     requests = [
         metatomic.Quantity(
@@ -221,9 +184,6 @@ def run_model(
         check_consistency=True,
     )
 
-    results = {}
-    for request, output in zip(requests, outputs, strict=True):
-        results[request.name] = metatensor.TensorMap(
-            output.keys, [_numpy_block(block) for block in output.blocks()]
-        )
-    return results
+    return {
+        request.name: output for request, output in zip(requests, outputs, strict=True)
+    }

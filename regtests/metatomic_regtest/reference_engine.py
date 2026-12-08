@@ -157,12 +157,15 @@ def _gradient_block(
     per-sample gradient ``values``.
     """
     if name == "positions":
+        # each system has a single sample, so the sample and system indexes are the same
         samples = []
         for sample, gradient in enumerate(values):
             for atom in range(gradient.shape[0]):
-                samples.append([sample, atom])
+                samples.append([sample, sample, atom])
 
-        samples = Labels(["sample", "atom"], torch.tensor(samples, dtype=torch.int32))
+        samples = Labels(
+            ["sample", "system", "atom"], torch.tensor(samples, dtype=torch.int32)
+        )
     else:
         assert name == "strain"
         samples = Labels(
