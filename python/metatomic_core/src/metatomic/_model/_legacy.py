@@ -56,11 +56,10 @@ class LegacyModel(TorchModel):
     ``explicit_gradients`` of the legacy model are declared as explicit gradients, and
     only the remaining ones are computed with autograd.
 
-    Outputs declared with ``sample_kind="atom"`` are also declared with
-    ``sample_kind="system"``, since the legacy API allowed requesting both. Outputs
-    declared with a deprecated name (e.g. ``non_conservative_forces``) are declared
-    with the current name (``non_conservative_force``), and the model is asked for
-    the name it declared. Properties using the deprecated name are renamed as well.
+    Outputs with ``sample_kind="atom"`` can also be requested with
+    ``sample_kind="system"``, and outputs declared with a deprecated name (e.g.
+    ``non_conservative_forces``) are available under their current name
+    (``non_conservative_force``).
 
     .. code-block:: python
 
