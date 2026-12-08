@@ -155,11 +155,11 @@ class _CoreCalculator(MetatomicCalculator):
                     import torch
                 except ImportError:
                     continue
-                if kind in ("cuda", "rocm") and not torch.cuda.is_available():
+                if kind == "cuda" and not torch.cuda.is_available():
                     continue
                 if kind == "metal" and not torch.backends.mps.is_available():
                     continue
-            device = candidate.replace("metal", "mps").replace("rocm", "cuda")
+            device = candidate.replace("metal", "mps")
             if torch is not None and isinstance(self._model, torch.nn.Module):
                 self._model.to(device=device)
             return device

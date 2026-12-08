@@ -95,8 +95,8 @@ invalidate the ASE cache, including callback-provided inputs.
 Core neighbor searches currently use CPU vesin with Verlet caching, transferring
 pair vectors to the selected device when necessary. ``neighbor_skin`` remains in
 angstrom; model cutoffs are converted before searching. The legacy GPU neighbor
-backends are unchanged. Core device names ``metal`` and ``rocm`` are translated
-to Torch device names when preparing GPU arrays. External model parameter/device
+backends are unchanged. The Core device name ``metal`` is translated to the
+Torch device name ``mps`` when preparing GPU arrays. External model parameter/device
 configuration belongs in the plugin's ``model_options``; only Torch modules are
 moved with ``.to(device)``.
 

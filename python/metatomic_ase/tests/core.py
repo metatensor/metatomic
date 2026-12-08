@@ -379,7 +379,11 @@ def test_request_dependent_pair_lists(atoms):
             expected = self.requested_pair_lists(requested_outputs)
             for system in systems:
                 assert set(system.known_pairs()) == set(expected)
-            return super().execute_inner(systems, selected_atoms, requested_outputs)
+            # the parent's `execute_inner` is already wrapped by NumpyModel, which
+            # takes the (always None on CPU) stream argument
+            return super().execute_inner(
+                systems, selected_atoms, requested_outputs, None
+            )
 
     model = DynamicPairs(
         atomic_type=18,
