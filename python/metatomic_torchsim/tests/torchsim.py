@@ -193,6 +193,38 @@ def test_energy_consistency_single_vs_batch(metatomic_model, ni_atoms, ni_atoms_
     torch.testing.assert_close(out_2["energy"], out_batch["energy"][1:])
 
 
+def test_mixed_pbc_batch_matches_single(lj_model, ni_atoms):
+    """Each system of a mixed-pbc batch matches its single-system result."""
+    import ase
+    import ase.build
+
+    # 1.5 A of vacuum keeps the slab's z images within the cutoff, so the
+    # slab energy depends on whether z is treated as periodic
+    slab = ase.build.fcc100("Ni", size=(2, 2, 3), a=3.6, vacuum=1.5)  # (T, T, F)
+    cluster = ase.Atoms("Ni4", positions=ni_atoms.positions[:4])  # (F, F, F)
+    systems = [ni_atoms, slab, cluster]
+    if ts.io.atoms_to_state([ni_atoms], DEVICE, DTYPE).pbc.ndim == 1:
+        pytest.skip("installed torch-sim has no per-system pbc")
+
+    # stress is undefined for systems that are not periodic along all directions
+    model = MetatomicModel(
+        model=lj_model, device=DEVICE, compute_stress=False, uncertainty_threshold=None
+    )
+    out_batch = model(ts.io.atoms_to_state(systems, DEVICE, DTYPE))
+
+    atom_offset = 0
+    for sys_idx, atoms in enumerate(systems):
+        out = model(ts.io.atoms_to_state([atoms], DEVICE, DTYPE))
+        n_atoms = len(atoms)
+        torch.testing.assert_close(
+            out["energy"], out_batch["energy"][sys_idx : sys_idx + 1]
+        )
+        torch.testing.assert_close(
+            out["forces"], out_batch["forces"][atom_offset : atom_offset + n_atoms]
+        )
+        atom_offset += n_atoms
+
+
 def test_forces_sum_to_zero(metatomic_model, ni_atoms):
     """Net force on the system should be approximately zero (Newton's 3rd law)."""
     sim_state = ts.io.atoms_to_state([ni_atoms], DEVICE, DTYPE)
