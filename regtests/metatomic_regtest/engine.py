@@ -13,7 +13,7 @@ import vesin
 import metatomic
 from metatomic_torch.utils import legacy_plugin_path
 
-from .inputs import Input
+from . import Input
 from .models import model_path
 
 

@@ -19,7 +19,7 @@ from metatomic.torch import (
     load_atomistic_model,
 )
 
-from .inputs import Input
+from . import Input
 from .models import model_path
 
 
