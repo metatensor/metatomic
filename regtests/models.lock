@@ -127,7 +127,7 @@
       "setuptools==84.0.0",
       "six==1.17.0",
       "sympy==1.14.0",
-      "torch==2.13.0",
+      "torch==2.13.0+cpu",
       "tqdm==4.70.1",
       "truststore==0.10.4",
       "typing-inspection==0.4.4",
@@ -137,9 +137,9 @@
       "warp-lang==1.17.0",
       "wigners==0.4.1"
     ],
-    "python": "3.14.4",
-    "sha256": "95d98632b2905f88630867e3768604ad76320278e1317c600637f21ee60624b4",
-    "size": 32220203,
+    "python": "3.14.7",
+    "sha256": "7e495ec4aaf1836a7021381d5195ea5112e0ab09c7a63eb9433dd82d5d93edff",
+    "size": 32220011,
     "spec": {
       "dependencies": [
         "upet"
@@ -150,7 +150,7 @@
         "model.save('pet-mad-dos-v1.0.pt')"
       ]
     },
-    "url": "https://huggingface.co/metatensor/metatomic-regtests/resolve/4ce441371bcab0f3d98cf02c8424ada9bfd24a1f/pet-mad-dos-v1.0.pt"
+    "url": "https://huggingface.co/metatensor/metatomic-regtests/resolve/f7cccdcc3e22c9aa276f894a3242f35aa829390f/pet-mad-dos-v1.0.pt"
   },
   "pet-mad-featurizer-v1.0.0": {
     "dependencies": [
