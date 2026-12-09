@@ -53,8 +53,13 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
     sub-modules (any :py:class:`torch.nn.Module` with a ``requested_pair_lists()`` or
     ``requested_inputs()`` method). This is the same in Python and in TorchScript.
 
-    The model should be exported with :py:meth:`save`, which also stores metadata
-    about the model and the export environment in the ``.pt`` file.
+    The model can be exported to a standalone TorchScript file with :py:meth:`save`,
+    storing metadata about the model and the export environment in the ``.pt`` file.
+
+    By default, the model runs on the device of the systems, and is moved to this device
+    if needed. The ``"device"`` option (see :py:meth:`set_options`) makes the model
+    always run on a given device instead. Subclasses can accept additional options by
+    overriding :py:meth:`set_options`.
 
     Subclasses should implement the following methods:
 
@@ -81,6 +86,9 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
                 self, requested_outputs: list[mta.Quantity]
             ) -> list[mta.Quantity]: ...
 
+            # optional, defaults to rejecting any option other than "device"
+            def set_options(self, options: dict[str, str]) -> None: ...
+
             def forward(
                 self,
                 systems: list[mta.System],
@@ -94,6 +102,14 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
         # name of this model in the requestors of pair lists and inputs. This is
         # stored as an attribute, since TorchScript can not access the class name.
         self._class_name = type(self).__name__
+        # device requested with `set_options()`, if any. This is only used when
+        # running the model from Python, the plugin for exported models handles the
+        # same option on its own.
+        self._requested_device: Optional[torch.device] = None
+        # device on which the model currently is, if known. This is only used when
+        # running the model from Python, to move the model to the device of the
+        # systems when needed.
+        self._device: Optional[torch.device] = None
 
     def __init_subclass__(cls, **kwargs):
         """Make the methods defined by subclasses available in TorchScript"""
@@ -112,9 +128,15 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
 
         # The requests defined by subclasses are moved to `_raw_<name>`, so that
         # `TorchScriptModel.<name>` can add the requests of sub-modules to them.
-        for name in ("requested_pair_lists", "requested_inputs"):
+        # Similarly, the options defined by subclasses are moved to
+        # `_raw_set_options`, so that `TorchScriptModel.set_options` can handle the
+        # "device" option. This one is exported to TorchScript, so that the plugin for
+        # exported models can call it.
+        for name in ("requested_pair_lists", "requested_inputs", "set_options"):
             implementation = cls.__dict__.get(name)
             if implementation is not None:
+                if name == "set_options":
+                    torch.jit.export(implementation)
                 implementation.__name__ = f"_raw_{name}"
                 implementation.__qualname__ = f"{cls.__qualname__}._raw_{name}"
                 setattr(cls, f"_raw_{name}", implementation)
@@ -236,6 +258,17 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
         # default implementation, subclasses can override this to request extra inputs
         return []
 
+    @torch.jit.export
+    def _raw_set_options(self, options: dict[str, str]) -> None:
+        # default implementation, subclasses can override this to accept options
+        if len(options) != 0:
+            raise ValueError(
+                "unknown options for "
+                + self._class_name
+                + ": "
+                + ", ".join(list(options.keys()))
+            )
+
     @abc.abstractmethod
     def forward(
         self,
@@ -254,6 +287,77 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
         :return: the computed outputs, one :py:class:`metatensor.torch.TensorMap` per
             requested output, in the same order
         """
+
+    def set_options(self, options: dict[str, str]) -> None:
+        """
+        Configure this model with a set of options.
+
+        The ``"device"`` option is handled by :py:class:`TorchScriptModel`: when given,
+        the model is moved to this device and always runs there. The systems are moved
+        to this device before calling :py:meth:`forward`, and the outputs are moved
+        back to the device of the systems, so engines can keep the systems on the CPU
+        even if the model does not support it. Otherwise, the model runs on the device
+        of the systems.
+
+        Subclasses can override this method to accept additional options. The
+        overridden method receives all the options except ``"device"``, and should
+        raise an error for options it does not know. It is called before handling the
+        ``"device"`` option, so :py:meth:`capabilities` can depend on the options. The
+        default implementation rejects any option. The overridden method must be
+        compatible with TorchScript, since it is also called when loading an exported
+        model with :py:func:`metatomic.load_model`, with the same options (except
+        ``"extensions_directory"``, which is used to load the model):
+
+        .. code-block:: python
+
+            def set_options(self, options: dict[str, str]) -> None:
+                for name, value in options.items():
+                    if name == "cutoff":
+                        self.cutoff = float(value)
+                    else:
+                        raise ValueError(f"unknown option for MyModel: {name}")
+
+        :param options: options for this model, with string keys and values
+        """
+        options = dict(options)
+        device = options.pop("device", None)
+
+        self._raw_set_options(options)
+
+        if device is not None:
+            try:
+                device = torch.device(device)
+            except RuntimeError as e:
+                raise ValueError(f"invalid device '{device}'") from e
+
+            # check that both the model and the machine support this device
+            if device.type == "cpu":
+                name, available = "cpu", True
+            elif device.type == "cuda":
+                name, available = "cuda", torch.cuda.is_available()
+            elif device.type == "mps":
+                name, available = "metal", torch.backends.mps.is_available()
+            else:
+                raise ValueError(
+                    f"unsupported device '{device}', expected a 'cpu', 'cuda' or "
+                    "'mps' device"
+                )
+
+            supported_devices = self.capabilities().supported_devices
+            if name not in supported_devices:
+                raise ValueError(
+                    f"the model does not support the '{name}' device, it supports "
+                    f"{', '.join(supported_devices)}"
+                )
+
+            if not available:
+                raise ValueError(
+                    f"the '{name}' device is not available on this machine"
+                )
+
+            self._requested_device = device
+            self.to(self._requested_device)
+            self._device = self._requested_device
 
     def execute_inner(
         self,
@@ -341,7 +445,17 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
         capabilities = _metadata_from_torch(
             self.capabilities(), metatomic.ModelCapabilities, "capabilities()"
         )
-        return _shared_torch_utils.add_autograd_gradients(capabilities)
+        capabilities = _shared_torch_utils.add_autograd_gradients(capabilities)
+
+        if (
+            self._requested_device is not None
+            and "cpu" not in capabilities.supported_devices
+        ):
+            # systems are moved to the requested device, so engines can keep them on
+            # the CPU even if the model can not run there
+            capabilities.supported_devices = [*capabilities.supported_devices, "cpu"]
+
+        return capabilities
 
     def _mta_metadata(self) -> metatomic.ModelMetadata:
         return _metadata_from_torch(
@@ -486,12 +600,24 @@ def _forward_with_core_types(
     types, and the outputs back to :py:mod:`metatensor` types. The data is shared
     between both representations, keeping the autograd graph.
     """
+    systems_device = systems[0].positions.device if systems else torch.device("cpu")
+    device = model._requested_device
+    if device is None:
+        device = systems_device
+
+    torch_systems = [_system_to_torch(system) for system in systems]
+    if device != systems_device:
+        torch_systems = [system.to(device=device) for system in torch_systems]
+
+    if device != model._device:
+        model.to(device)
+        model._device = device
+
     if selected_atoms is not None:
-        device = systems[0].positions.device if systems else torch.device("cpu")
         selected_atoms = convert_labels(selected_atoms, mts.torch, device)
 
     results = model(
-        [_system_to_torch(system) for system in systems],
+        torch_systems,
         selected_atoms,
         [_metadata_to_torch(output) for output in outputs],
     )
@@ -506,6 +632,8 @@ def _forward_with_core_types(
             "forward() must return a list of metatensor.torch.TensorMap, "
             f"got an element of type {type(result)}"
         )
+        if device != systems_device:
+            result = result.to(device=systems_device)
         core_results.append(convert_tensor(result, mts))
 
     return core_results

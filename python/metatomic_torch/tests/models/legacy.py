@@ -567,20 +567,29 @@ def test_plugin(tmp_path, system):
     model = metatomic.load_model(path, {"device": "cpu"})
     assert model.metadata().name == "harmonic pairs"
 
+    # "cpu" is only added to the supported devices when
+    # an explicit `device` option is requested
+    cuda_only = str(tmp_path / "cuda-only.pt")
+    atomistic = harmonic_pairs_model()
+    atomistic._capabilities.supported_devices = ["cuda"]
+    atomistic.save(cuda_only)
+    model = metatomic.load_model(cuda_only)
+    assert model.capabilities().supported_devices == ["cuda"]
+
     # the model supports "cpu" and "mps"
     message = "failed to find requested device \\(cuda\\)"
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, {"device": "cuda"}, plugin_name="metatomic-torch")
+        metatomic.load_model(path, {"device": "cuda"}, plugin_name="legacy")
 
     message = "unknown option for metatomic-torch models: 'dtype'"
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, {"dtype": "float32"}, plugin_name="metatomic-torch")
+        metatomic.load_model(path, {"dtype": "float32"}, plugin_name="legacy")
 
-    message = "plugin 'metatomic-torch' could not load the model"
+    message = "plugin 'legacy' could not load the model"
     not_a_model = tmp_path / "not-a-model.pt"
     not_a_model.write_text("this is not a TorchScript archive")
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(str(not_a_model), plugin_name="metatomic-torch")
+        metatomic.load_model(str(not_a_model), plugin_name="legacy")
 
     # files exported by another version of metatomic-torch are left to other
     # plugins. `AtomisticModel.save()` always writes a 0.1 version, so this stamps
@@ -592,7 +601,7 @@ def test_plugin(tmp_path, system):
         _extra_files={"metatomic-version": "0.2.0"},
     )
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(newer, plugin_name="metatomic-torch")
+        metatomic.load_model(newer, plugin_name="legacy")
 
     atomistic = harmonic_pairs_model()
     atomistic._capabilities.length_unit = ""
@@ -601,7 +610,7 @@ def test_plugin(tmp_path, system):
         atomistic.save(path)
     message = "this model does not declare a length unit"
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, plugin_name="metatomic-torch")
+        metatomic.load_model(path, plugin_name="legacy")
 
 
 class Harmonic(torch.nn.Module):

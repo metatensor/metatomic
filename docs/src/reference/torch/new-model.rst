@@ -12,4 +12,4 @@ Models that can be exported to TorchScript should be defined by subclassing
 
 .. autoclass:: TorchScriptModel
    :members: capabilities, metadata, requested_pair_lists, requested_inputs,
-      forward, save
+      forward, set_options, save
