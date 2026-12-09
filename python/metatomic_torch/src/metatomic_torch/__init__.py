@@ -117,6 +117,7 @@ from ._legacy import (
     read_model_metadata,
     unit_dimension_for_quantity,
 )
+from ._model import TorchScriptModel
 from ._systems_to_torch import IntoSystem, systems_to_torch
 from ._wrappers import DFTD3, HeatFlux, WeightedSum
 from .io import load_system, load_system_buffer, save, save_buffer
