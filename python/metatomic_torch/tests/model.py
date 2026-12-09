@@ -702,6 +702,68 @@ def test_inconsistent_dtype(system):
         atomistic([system], evaluation_options, check_consistency=True)
 
 
+class WrongSamplesModel(torch.nn.Module):
+    """A model producing a per-atom energy with the given samples"""
+
+    def __init__(self, samples: Labels):
+        super().__init__()
+        self._samples = samples
+
+    def forward(
+        self,
+        systems: List[System],
+        outputs: Dict[str, ModelOutput],
+        selected_atoms: Optional[Labels] = None,
+    ) -> Dict[str, TensorMap]:
+        block = TensorBlock(
+            values=torch.zeros((len(self._samples), 1), dtype=torch.float64),
+            samples=self._samples,
+            components=[],
+            properties=Labels("energy", torch.tensor([[0]])),
+        )
+        return {"energy": TensorMap(Labels("_", torch.tensor([[0]])), [block])}
+
+
+@pytest.mark.parametrize(
+    "samples",
+    [
+        [[0, 0], [0, 1], [0, 2], [0, 3]],  # extra samples
+        [[0, 0], [0, 2]],  # missing samples
+        [[0, 3], [0, 4], [0, 5]],  # unrelated samples, with the right number of entries
+    ],
+)
+def test_wrong_per_atom_samples(samples):
+    system = System(
+        positions=torch.zeros((3, 3), dtype=torch.float64),
+        types=torch.tensor([1, 1, 1]),
+        cell=torch.eye(3, dtype=torch.float64),
+        pbc=torch.tensor([True, True, True]),
+    )
+
+    model = WrongSamplesModel(Labels(["system", "atom"], torch.tensor(samples)))
+    model.eval()
+
+    outputs = {"energy": ModelOutput(unit="eV", sample_kind="atom")}
+    capabilities = ModelCapabilities(
+        length_unit="angstrom",
+        atomic_types=[1, 2, 3],
+        interaction_range=4.3,
+        outputs=outputs,
+        supported_devices=["cpu"],
+        dtype="float64",
+    )
+
+    evaluation_options = ModelEvaluationOptions(length_unit="angstrom", outputs=outputs)
+    atomistic = AtomisticModel(model, ModelMetadata(), capabilities)
+
+    match = (
+        "invalid samples entries for 'energy', they do not match the "
+        "`systems` and `selected_atoms`"
+    )
+    with pytest.raises(ValueError, match=match):
+        atomistic([system], evaluation_options, check_consistency=True)
+
+
 def test_not_requested_output(system):
     model = torch.jit.script(CustomOutputModel([], extra_outputs=["energy"]).eval())
 
