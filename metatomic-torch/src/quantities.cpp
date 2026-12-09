@@ -121,10 +121,10 @@ static void validate_atomic_samples(
     Labels expected_samples;
     if (request->sample_kind() == "atom") {
         std::vector<int64_t> expected_values_flat;
-        for (size_t s; s < systems.size(); s++) {
-            for (size_t a; a < systems[s]->size(); a++) {
-                expected_values_flat.push_back(static_cast<int64_t>(s));
-                expected_values_flat.push_back(static_cast<int64_t>(a));
+        for (int64_t s = 0; s < static_cast<int64_t>(systems.size()); s++) {
+            for (int64_t a = 0; a < systems[s]->size(); a++) {
+                expected_values_flat.push_back(s);
+                expected_values_flat.push_back(a);
             }
         }
 
@@ -190,7 +190,10 @@ static void validate_atomic_samples(
         );
     }
 
-    if ((request->sample_kind() != "atom_pair") && (expected_samples->set_union(block->samples())->size() != expected_samples->size())) {
+    if ((request->sample_kind() != "atom_pair") && (
+            block->samples()->count() != expected_samples->count() ||
+            expected_samples->set_union(block->samples())->count() != expected_samples->count()
+    )) {
         C10_THROW_ERROR(ValueError,
             "invalid samples entries for '" + name + "', they do not "
             "match the `systems` and `selected_atoms`. Expected samples:\n" +
