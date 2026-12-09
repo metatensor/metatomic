@@ -378,11 +378,22 @@ class MetatomicModel(ModelInterface):
             pbc = torch.tensor([pbc, pbc, pbc])
         elif not isinstance(pbc, torch.Tensor):
             pbc = torch.tensor(pbc)
+        if pbc.ndim == 1:
+            # torch-sim before TorchSim/torch-sim#594 shares one pbc row between systems
+            pbc = pbc.expand(n_systems, 3)
+        if self._compute_stress and not bool(pbc.all()):
+            warnings.warn(
+                "stress requested but likely to be wrong, since the system is not "
+                "periodic in all directions",
+                stacklevel=2,
+            )
 
         for sys_idx in range(n_systems):
             mask = state.system_idx == sys_idx
             sys_positions = positions[mask]
-            sys_cell = cell[sys_idx]
+            sys_pbc = pbc[sys_idx]
+            # System requires zero cell vectors along non-periodic directions
+            sys_cell = cell[sys_idx] * sys_pbc.unsqueeze(-1)
             sys_types = atomic_nums[mask]
 
             if do_autograd_forces:
@@ -404,7 +415,7 @@ class MetatomicModel(ModelInterface):
                     positions=sys_positions,
                     types=sys_types,
                     cell=sys_cell,
-                    pbc=pbc,
+                    pbc=sys_pbc,
                 )
             )
 
@@ -494,10 +505,13 @@ class MetatomicModel(ModelInterface):
                 results["forces"] = torch.cat([-g for g in force_grads])
 
             if do_autograd_stress:
+                # divide by the volume of the full cell like metatomic-ase does, since
+                # System cells are zero along non-periodic directions
+                volumes = torch.abs(torch.det(cell.detach()))
                 results["stress"] = torch.stack(
                     [
-                        g / torch.abs(torch.det(system.cell.detach()))
-                        for g, system in zip(stress_grads, systems, strict=True)
+                        g / volume
+                        for g, volume in zip(stress_grads, volumes, strict=True)
                     ]
                 )
 

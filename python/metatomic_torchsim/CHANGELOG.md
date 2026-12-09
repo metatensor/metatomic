@@ -17,6 +17,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Removed
 -->
 
+### Fixed
+
+- Read per-system periodic boundary conditions from TorchSim states (`SimState.pbc` of shape `(n_systems, 3)` since [TorchSim/torch-sim#594](https://github.com/TorchSim/torch-sim/pull/594)), so batches mixing bulk, slab and molecular systems use each system's own `pbc`. Cell vectors along non-periodic directions are set to zero, as `System` requires and as `metatomic-ase` already does.
+- Requesting stress for a system that is not periodic along all directions now emits the same warning as `metatomic-ase`, and the stress is divided by the volume of the full cell, as in `metatomic-ase`, instead of the zero volume of the `System` cell.
+
 ## [Version 0.1.8](https://github.com/metatensor/metatomic/releases/tag/metatomic-torchsim-v0.1.8) - 2026-12-01
 
 ### Fixed
