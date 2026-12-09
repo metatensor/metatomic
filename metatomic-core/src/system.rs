@@ -739,7 +739,7 @@ mod tests {
             cutoff: 3.5,
             full_list: true,
             strict: false,
-            requestors: vec![],
+            requested_by: vec![],
         };
 
         system.add_pairs(options, valid_pair_block(dtype)).unwrap();
@@ -884,25 +884,25 @@ mod tests {
             pbc_tensor(&[true, true, true]),
         ).unwrap());
 
-        let options = PairListOptions { cutoff: 3.5, full_list: true, strict: false, requestors: vec![] };
+        let options = PairListOptions { cutoff: 3.5, full_list: true, strict: false, requested_by: vec![] };
         let pairs = valid_pair_block("f32");
         let pairs_ptr = pairs.as_ptr();
         system.add_pairs(options.clone(), pairs).unwrap();
         assert_eq!(system.known_pairs().len(), 1);
         assert_eq!(system.get_pairs(&options).unwrap().properties().names(), ["distance"]);
 
-        let options_with_requestor = PairListOptions {
+        let options_with_requested_by = PairListOptions {
             cutoff: 3.5,
             full_list: true,
             strict: false,
-            requestors: vec!["test-requestor".into()],
+            requested_by: vec!["test-requestor".into()],
         };
 
-        let pairs_from_system = system.get_pairs(&options_with_requestor).unwrap();
+        let pairs_from_system = system.get_pairs(&options_with_requested_by).unwrap();
         assert_eq!(pairs_from_system.as_ptr(), pairs_ptr);
 
         system.add_pairs(
-            PairListOptions { cutoff: 5.0, full_list: false, strict: true, requestors: vec![] },
+            PairListOptions { cutoff: 5.0, full_list: false, strict: true, requested_by: vec![] },
             valid_pair_block("f32"),
         ).unwrap();
         assert_eq!(system.known_pairs().len(), 2);
@@ -1052,7 +1052,7 @@ mod tests {
             cutoff: 3.5,
             full_list: true,
             strict: false,
-            requestors: vec![],
+            requested_by: vec![],
         };
         let pairs = converted.get_pairs(&options).unwrap();
         let pairs_values = pairs.values().to_ndarray_lock::<f64>().read().unwrap();

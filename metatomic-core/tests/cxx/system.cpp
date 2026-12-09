@@ -161,7 +161,7 @@ TEST_CASE("System pairs") {
         .cutoff(1.0)
         .full_list(true)
         .strict(false)
-        .add_requestor("test")
+        .add_request("test")
         .build();
 
     system.add_pairs(options, pair_block());
@@ -171,7 +171,7 @@ TEST_CASE("System pairs") {
         "cutoff": "0x40364ccccccccccd",
         "full_list": false,
         "strict": true,
-        "requestors": [""]
+        "requested_by": [""]
     })";
 
     system.add_pairs(options_json, pair_block());
@@ -185,13 +185,13 @@ TEST_CASE("System pairs") {
     CHECK(known[0].cutoff() == 1.0);
     CHECK(known[0].full_list() == true);
     CHECK(known[0].strict() == false);
-    CHECK(known[0].requestors().size() == 1);
-    CHECK(known[0].requestors()[0] == "test");
+    CHECK(known[0].requested_by().size() == 1);
+    CHECK(known[0].requested_by()[0] == "test");
 
     CHECK(known[1].cutoff() == 22.3);
     CHECK(known[1].full_list() == false);
     CHECK(known[1].strict() == true);
-    CHECK(known[1].requestors().empty());
+    CHECK(known[1].requested_by().empty());
 }
 
 TEST_CASE("System custom data") {

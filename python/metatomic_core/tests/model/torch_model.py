@@ -189,8 +189,8 @@ def test_requested_pair_lists():
         PairListOptions(cutoff=5.0, full_list=False, strict=True),
         PairListOptions(cutoff=3.0, full_list=True, strict=True),
     ]
-    assert requested[0].requestors == ["PairModel", "PairModel.pairs"]
-    assert requested[1].requestors == ["PairModel.nested"]
+    assert requested[0].requested_by == ["PairModel", "PairModel.pairs"]
+    assert requested[1].requested_by == ["PairModel.nested"]
 
 
 def test_requested_inputs():

@@ -15,8 +15,8 @@ TEST_CASE("JSON serialization C++ API") {
                 .cutoff(cutoff)
                 .full_list(true)
                 .strict(false)
-                .add_requestor("model1")
-                .add_requestor("model2")
+                .add_request("model1")
+                .add_request("model2")
                 .build();
 
             nlohmann::json j = p1;
@@ -24,26 +24,26 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["cutoff"] == cutoff_hex);
             CHECK(j["full_list"] == true);
             CHECK(j["strict"] == false);
-            CHECK(j["requestors"].is_array());
-            CHECK(j["requestors"].size() == 2);
-            CHECK(j["requestors"][0] == "model1");
-            CHECK(j["requestors"][1] == "model2");
+            CHECK(j["requested_by"].is_array());
+            CHECK(j["requested_by"].size() == 2);
+            CHECK(j["requested_by"][0] == "model1");
+            CHECK(j["requested_by"][1] == "model2");
 
             auto p2 = j.get<metatomic::PairListOptions>();
             CHECK(p2.cutoff() == Approx(cutoff));
             CHECK(p2.full_list() == true);
             CHECK(p2.strict() == false);
-            CHECK(p2.requestors().size() == 2);
-            CHECK(p2.requestors()[0] == "model1");
-            CHECK(p2.requestors()[1] == "model2");
+            CHECK(p2.requested_by().size() == 2);
+            CHECK(p2.requested_by()[0] == "model1");
+            CHECK(p2.requested_by()[1] == "model2");
         }
 
-        SECTION("Builder with requestors set as a list") {
+        SECTION("Builder with requested_by set as a list") {
             auto p1 = metatomic::PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
                 .strict(false)
-                .requestors({"model1", "model2"})
+                .requested_by({"model1", "model2"})
                 .build();
 
             nlohmann::json j = p1;
@@ -51,18 +51,18 @@ TEST_CASE("JSON serialization C++ API") {
             CHECK(j["cutoff"] == cutoff_hex);
             CHECK(j["full_list"] == true);
             CHECK(j["strict"] == false);
-            CHECK(j["requestors"].is_array());
-            CHECK(j["requestors"].size() == 2);
-            CHECK(j["requestors"][0] == "model1");
-            CHECK(j["requestors"][1] == "model2");
+            CHECK(j["requested_by"].is_array());
+            CHECK(j["requested_by"].size() == 2);
+            CHECK(j["requested_by"][0] == "model1");
+            CHECK(j["requested_by"][1] == "model2");
 
             auto p2 = j.get<metatomic::PairListOptions>();
             CHECK(p2.cutoff() == Approx(cutoff));
             CHECK(p2.full_list() == true);
             CHECK(p2.strict() == false);
-            CHECK(p2.requestors().size() == 2);
-            CHECK(p2.requestors()[0] == "model1");
-            CHECK(p2.requestors()[1] == "model2");
+            CHECK(p2.requested_by().size() == 2);
+            CHECK(p2.requested_by()[0] == "model1");
+            CHECK(p2.requested_by()[1] == "model2");
         }
 
         SECTION("build() validates completeness") {
@@ -87,35 +87,35 @@ TEST_CASE("JSON serialization C++ API") {
             );
         }
 
-        SECTION("requestors ignore empty strings and duplicates") {
+        SECTION("requested_by ignores empty strings and duplicates") {
             auto p1 = metatomic::PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
-                .add_requestor("model1")
-                .add_requestor("")
-                .add_requestor("model2")
-                .add_requestor("model1")
+                .add_request("model1")
+                .add_request("")
+                .add_request("model2")
+                .add_request("model1")
                 .build();
 
-            auto requestors = p1.requestors();
-            CHECK(requestors.size() == 2);
-            CHECK(requestors[0] == "model1");
-            CHECK(requestors[1] == "model2");
+            auto requested_by = p1.requested_by();
+            CHECK(requested_by.size() == 2);
+            CHECK(requested_by[0] == "model1");
+            CHECK(requested_by[1] == "model2");
 
             nlohmann::json j = p1;
-            CHECK(j["requestors"].size() == 2);
-            CHECK(j["requestors"][0] == "model1");
-            CHECK(j["requestors"][1] == "model2");
+            CHECK(j["requested_by"].size() == 2);
+            CHECK(j["requested_by"][0] == "model1");
+            CHECK(j["requested_by"][1] == "model2");
 
             auto p2 = metatomic::PairListOptions::builder()
                 .cutoff(cutoff)
                 .full_list(true)
-                .requestors({"model1", "", "model2", "model1"})
+                .requested_by({"model1", "", "model2", "model1"})
                 .build();
-            CHECK(p2.requestors() == std::vector<std::string>{"model1", "model2"});
+            CHECK(p2.requested_by() == std::vector<std::string>{"model1", "model2"});
 
-            p2.set_requestors({"", "model3", "model3", "model1"});
-            CHECK(p2.requestors() == std::vector<std::string>{"model3", "model1"});
+            p2.set_requested_by({"", "model3", "model3", "model1"});
+            CHECK(p2.requested_by() == std::vector<std::string>{"model3", "model1"});
         }
 
         SECTION("setters") {
@@ -127,15 +127,15 @@ TEST_CASE("JSON serialization C++ API") {
             p1.set_cutoff(4.5);
             p1.set_full_list(false);
             p1.set_strict(false);
-            p1.set_requestors({"model1", "model2"});
+            p1.set_requested_by({"model1", "model2"});
 
             CHECK(p1.cutoff() == 4.5);
             CHECK(p1.full_list() == false);
             CHECK(p1.strict() == false);
-            CHECK(p1.requestors() == std::vector<std::string>{"model1", "model2"});
+            CHECK(p1.requested_by() == std::vector<std::string>{"model1", "model2"});
 
-            p1.add_requestor("model3");
-            CHECK(p1.requestors() == std::vector<std::string>{"model1", "model2", "model3"});
+            p1.add_request("model3");
+            CHECK(p1.requested_by() == std::vector<std::string>{"model1", "model2", "model3"});
 
             CHECK_THROWS_WITH(
                 p1.set_cutoff(-1.0),

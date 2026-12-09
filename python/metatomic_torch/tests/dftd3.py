@@ -493,7 +493,7 @@ def test_dftd3_default_cutoffs_use_grimme(model):
     BOHR_IN_ANGSTROM = unit_conversion_factor("Bohr", "Angstrom")
     nls = wrapper.requested_neighbor_lists()
     assert len(nls) == 1
-    assert nls[0].requestors() == ["DFTD3"]
+    assert nls[0].requested_by == ["DFTD3"]
     assert nls[0].cutoff == pytest.approx(50.0 * BOHR_IN_ANGSTROM)
 
 

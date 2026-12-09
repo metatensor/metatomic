@@ -406,7 +406,7 @@ TEST_CASE("system pairs") {
         "cutoff": "0x00001000",
         "full_list": true,
         "strict": false,
-        "requestors": ["test"]
+        "requested_by": ["test"]
     })";
 
     auto* pairs = pair_block();
@@ -425,7 +425,7 @@ TEST_CASE("system pairs") {
         "cutoff": "0x00001000",
         "full_list": true,
         "strict": true,
-        "requestors": []
+        "requested_by": []
     })";
 
     pairs = pair_block();
@@ -518,7 +518,7 @@ static mta_system_t* full_test_system() {
         "cutoff": "0x00001000",
         "full_list": true,
         "strict": false,
-        "requestors": ["test"]
+        "requested_by": ["test"]
     })";
     status = mta_system_add_pairs(system, pairs_options_json, pair_block());
     CHECK(status == MTA_SUCCESS);
@@ -632,7 +632,7 @@ static void check_full_system_data(const mta_system_t* system) {
         "cutoff": "0x00001000",
         "full_list": true,
         "strict": false,
-        "requestors": []
+        "requested_by": []
     })";
     const mts_block_t* pairs = nullptr;
     CHECK(mta_system_get_pairs(system, pairs_options_json, &pairs) == MTA_SUCCESS);

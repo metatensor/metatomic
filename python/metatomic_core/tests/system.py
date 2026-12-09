@@ -30,30 +30,28 @@ def pair_options():
         cutoff=3.5,
         full_list=True,
         strict=False,
-        requestors=["nl-1", "nl-2"],
+        requested_by=["nl-1", "nl-2"],
     )
 
 
 def test_pair_options(pair_options):
     assert pair_options.strict is False
-    assert pair_options.requestors == ["nl-1", "nl-2"]
+    assert pair_options.requested_by == ["nl-1", "nl-2"]
 
     # setters & getters
     pair_options.cutoff = 1.0
     pair_options.full_list = False
     pair_options.strict = True
-    pair_options.requestors = ["foo"]
     assert pair_options.cutoff == 1.0
     assert pair_options.full_list is False
     assert pair_options.strict is True
-    assert pair_options.requestors == ["foo"]
 
     defaults = PairListOptions(cutoff=3.5, full_list=True)
     assert defaults.cutoff == 3.5
     assert defaults.full_list is True
     # `strict` defaults to True
     assert defaults.strict is True
-    assert defaults.requestors == []
+    assert defaults.requested_by == []
 
 
 def test_pair_options_invalid_cutoff():
@@ -63,45 +61,50 @@ def test_pair_options_invalid_cutoff():
             PairListOptions(cutoff=cutoff, full_list=True)
 
 
-def test_pair_options_requestors(pair_options):
+def test_pair_options_requested_by(pair_options):
     options = PairListOptions(cutoff=3.5, full_list=True)
 
-    options.add_requestor("nl-1")
-    options.add_requestor("nl-2")
+    options.add_request("nl-1")
+    options.add_request("nl-2")
     # empty strings and duplicates are ignored, first-seen order is preserved
-    options.add_requestor("nl-1")
-    options.add_requestor("")
-    assert options.requestors == ["nl-1", "nl-2"]
+    options.add_request("nl-1")
+    options.add_request("")
+    assert options.requested_by == ["nl-1", "nl-2"]
 
     # the returned list is a copy
-    options.requestors.append("nl-3")
-    assert options.requestors == ["nl-1", "nl-2"]
+    options.requested_by.append("nl-3")
+    assert options.requested_by == ["nl-1", "nl-2"]
 
-    options.requestors = ["a", "", "b", "a"]
-    assert options.requestors == ["a", "b"]
+    # the property is read-only
+    message = "property 'requested_by' of 'PairListOptions' object has no setter"
+    with pytest.raises(AttributeError, match=message):
+        options.requested_by = ["a"]
+
+    options = PairListOptions(
+        cutoff=3.5, full_list=True, requested_by=["a", "", "b", "a"]
+    )
+    assert options.requested_by == ["a", "b"]
 
     # a bare string is a Sequence[str] but would silently split into characters
-    options.requestors = ["keep-me"]
-    message = "requestors must be a sequence of strings, not a single string"
+    message = "requested_by must be a sequence of strings, not a single string"
     with pytest.raises(TypeError, match=message):
-        options.requestors = "engine"
-    assert options.requestors == ["keep-me"]
+        PairListOptions(cutoff=3.5, full_list=True, requested_by="engine")
 
-    options.requestors = ("a", "b")
-    assert options.requestors == ["a", "b"]
+    options = PairListOptions(cutoff=3.5, full_list=True, requested_by=("a", "b"))
+    assert options.requested_by == ["a", "b"]
 
     # handle duplicate/empty strings in from_dict
     data = pair_options.to_dict()
-    data["requestors"] = ["a", "", "b", "a"]
+    data["requested_by"] = ["a", "", "b", "a"]
 
     parsed = PairListOptions.from_dict(data)
-    assert parsed.requestors == ["a", "b"]
+    assert parsed.requested_by == ["a", "b"]
 
 
 def test_pair_options_comparison(pair_options):
-    # the requestors are ignored when comparing
+    # `requested_by` is ignored when comparing
     other = copy.deepcopy(pair_options)
-    other.add_requestor("nl-3")
+    other.add_request("nl-3")
     assert pair_options == other
     assert hash(pair_options) == hash(other)
 
@@ -154,12 +157,12 @@ def test_pair_options_roundtrip(pair_options):
         "cutoff": "0x400c000000000000",
         "full_list": True,
         "strict": False,
-        "requestors": ["nl-1", "nl-2"],
+        "requested_by": ["nl-1", "nl-2"],
     }
 
     parsed = PairListOptions.from_dict(data)
     assert parsed == pair_options
-    assert parsed.requestors == pair_options.requestors
+    assert parsed.requested_by == pair_options.requested_by
 
 
 def test_pair_options_cutoff_keeps_full_precision():
@@ -229,12 +232,12 @@ def test_pair_options_from_dict_errors(pair_options):
             "'strict' in JSON for PairListOptions must be a boolean",
         ),
         (
-            corrupted(requestors="nl-1"),
-            "'requestors' in JSON for PairListOptions must be an array",
+            corrupted(requested_by="nl-1"),
+            "'requested_by' in JSON for PairListOptions must be an array",
         ),
         (
-            corrupted(requestors=["nl-1", 42]),
-            "'requestors' in JSON for PairListOptions must be an array of strings",
+            corrupted(requested_by=["nl-1", 42]),
+            "'requested_by' in JSON for PairListOptions must be an array of strings",
         ),
     ]
 
@@ -373,7 +376,7 @@ def test_system_data():
 
 def test_system_pairs(system, pair_block):
     options = PairListOptions(
-        cutoff=1.0, full_list=True, strict=False, requestors=["test"]
+        cutoff=1.0, full_list=True, strict=False, requested_by=["test"]
     )
     other = PairListOptions(cutoff=22.3, full_list=False)
     other_block = pair_block.copy()
@@ -391,7 +394,7 @@ def test_system_pairs(system, pair_block):
     assert known[0].cutoff == 1.0
     assert known[0].full_list is True
     assert known[0].strict is False
-    assert known[0].requestors == ["test"]
+    assert known[0].requested_by == ["test"]
 
     missing = PairListOptions(cutoff=9.0, full_list=False)
     message = "invalid parameter: no pair list found for the given options"

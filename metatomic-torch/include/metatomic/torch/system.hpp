@@ -26,9 +26,9 @@ class METATOMIC_TORCH_EXPORT PairListOptionsHolder final: public torch::CustomCl
 public:
     /// Create `PairListOptions` with the given `cutoff` value, and the flags `full_list` and `strict`.
     ///
-    /// `requestor` can be used to store information about who requested the
+    /// `requested_by` can be used to store information about who requested the
     /// neighbor list.
-    PairListOptionsHolder(double cutoff, bool full_list, bool strict, std::string requestor = "");
+    PairListOptionsHolder(double cutoff, bool full_list, bool strict, std::vector<std::string> requested_by = {});
 
     /// Create a `PairListOptionsHolder` from a `metatomic::PairListOptions`.
     PairListOptionsHolder(metatomic::PairListOptions options): options_(std::move(options)) {}
@@ -52,12 +52,13 @@ public:
     }
 
     /// Get the list of strings describing who requested this neighbor list
-    std::vector<std::string> requestors() const {
-        return options_.requestors();
+    std::vector<std::string> requested_by() const {
+        return options_.requested_by();
     }
 
-    /// Add a new requestor to the list of who requested this neighbor list
-    void add_requestor(std::string requestor);
+    /// Add a new request to the list of who requested this neighbor list.
+    /// Empty strings and duplicates are ignored.
+    void add_request(std::string request);
 
     /// Get the underlying `metatomic::PairListOptions` object
     const metatomic::PairListOptions& as_metatomic() const {
@@ -97,7 +98,7 @@ private:
     friend bool operator==(const PairListOptions& lhs, const PairListOptions& rhs);
 };
 
-/// Check `PairListOptions` for equality. The `requestors` list and the
+/// Check `PairListOptions` for equality. The `requested_by` list and the
 /// `length_unit` are ignored when checking for equality
 inline bool operator==(const PairListOptions& lhs, const PairListOptions& rhs) {
     return lhs->options_ == rhs->options_;

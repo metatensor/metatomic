@@ -258,7 +258,7 @@ static std::vector<metatomic::PairListOptions> legacy_pair_lists(torch::jit::Mod
     auto result = std::vector<metatomic::PairListOptions>();
     for (const auto& ivalue: model.run_method("requested_neighbor_lists").toListRef()) {
         auto options = ivalue.toCustomClass<PairListOptionsHolder>()->as_metatomic();
-        options.add_requestor("LegacyModel");
+        options.add_request("LegacyModel");
         result.push_back(options);
     }
     return result;

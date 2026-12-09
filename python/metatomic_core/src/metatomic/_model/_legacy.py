@@ -140,7 +140,7 @@ class LegacyModel(TorchModel):
                 cutoff=options.cutoff,
                 full_list=options.full_list,
                 strict=options.strict,
-                requestors=options.requestors(),
+                requested_by=options.requested_by,
             )
             for options in self._neighbor_lists
         ]

@@ -306,7 +306,7 @@ class ExampleModule(torch.nn.Module):
         return {}
 
     def requested_neighbor_lists(self) -> List[PairListOptions]:
-        return [PairListOptions(1.0, False, True, self._name)]
+        return [PairListOptions(1.0, False, True, requested_by=[self._name])]
 
 
 class OtherModule(torch.nn.Module):
@@ -322,7 +322,7 @@ class OtherModule(torch.nn.Module):
         return {}
 
     def requested_neighbor_lists(self) -> List[PairListOptions]:
-        return [PairListOptions(2.0, True, False, "other module")]
+        return [PairListOptions(2.0, True, False, requested_by=["other module"])]
 
 
 class FullModel(torch.nn.Module):
@@ -363,7 +363,7 @@ def test_requested_neighbor_lists(tmpdir):
     assert requests[0].cutoff == 1.0
     assert not requests[0].full_list
     assert requests[0].strict
-    assert requests[0].requestors() == [
+    assert requests[0].requested_by == [
         "first module",
         "FullModel.first",
         "second module",
@@ -373,7 +373,7 @@ def test_requested_neighbor_lists(tmpdir):
     assert requests[1].cutoff == 2.0
     assert requests[1].full_list
     assert not requests[1].strict
-    assert requests[1].requestors() == [
+    assert requests[1].requested_by == [
         "other module",
         "FullModel.other",
     ]
@@ -388,7 +388,7 @@ def test_requested_neighbor_lists(tmpdir):
     assert requests[0].cutoff == 1.0
     assert not requests[0].full_list
     assert requests[0].strict
-    assert requests[0].requestors() == [
+    assert requests[0].requested_by == [
         "first module",
         "FullModel.first",
         "second module",
@@ -398,7 +398,7 @@ def test_requested_neighbor_lists(tmpdir):
     assert requests[1].cutoff == 2.0
     assert requests[1].full_list
     assert not requests[1].strict
-    assert requests[1].requestors() == [
+    assert requests[1].requested_by == [
         "other module",
         "FullModel.other",
     ]
