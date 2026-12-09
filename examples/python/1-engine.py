@@ -276,7 +276,7 @@ plt.show()
 
 # %%
 #
-# The total energy changes much less than the kinetic energy, which is a quick
+# The total energy fluctuates much less than the kinetic energy, which is a quick
 # check that the engine uses the forces and units correctly.
 
-assert np.ptp(total_energies) < 1e-2 * kinetic_energies.max()
+assert np.std(total_energies) < 1e-2 * np.std(kinetic_energies)
