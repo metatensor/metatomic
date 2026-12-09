@@ -176,7 +176,7 @@ bool metatomic_torch::details::load_library(
     const std::string& name,
     const std::vector<std::string>& candidates
 ) {
-    auto debug = getenv("METATENSOR_DEBUG_EXTENSIONS_LOADING") != nullptr;
+    auto debug = getenv("METATOMIC_DEBUG_EXTENSIONS_LOADING") != nullptr;
 
     for (const auto& path: candidates) {
         if (std::filesystem::exists(path)) {
@@ -198,4 +198,22 @@ bool metatomic_torch::details::load_library(
         std::cerr << "trying to load by name '" << name << "' …" << std::endl;
     }
     return try_load(name, debug);
+}
+
+void metatomic_torch::details::from_json(const nlohmann::json& json, Library& library) {
+    json.at("name").get_to(library.name);
+    json.at("path").get_to(library.path);
+}
+
+bool metatomic_torch::details::library_already_loaded(
+    const std::vector<std::string>& loaded_libraries,
+    const std::string& name
+) {
+    for (const auto& library: loaded_libraries) {
+        auto filename = std::filesystem::path(library).filename().string();
+        if (filename.find(name) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
 }

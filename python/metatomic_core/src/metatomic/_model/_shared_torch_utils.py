@@ -6,6 +6,10 @@ This file is used by both the ``metatomic`` and ``metatomic-torch`` packages. Th
 canonical version lives in ``metatomic-core``, and ``metatomic-torch`` contains a
 symlink to it, so each published package has its own copy. This means this file must
 only use absolute imports, and should not import anything private from either package.
+
+Any changes to this file likely also need to be applied to
+``metatomic-torch/plugin/common.cpp``, which is the C++ implementation for the
+TorchScript plugins.
 """
 
 import contextlib
