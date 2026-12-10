@@ -19,6 +19,7 @@ dlpk = { version = "0.4.1", features = ["ndarray"]}
 json = "0.12"
 libloading = "0.9"
 ndarray = "0.17"
+parking_lot = "0.12"
 
 # For serialization of the systems
 zip = { version = "9", default-features = false }
