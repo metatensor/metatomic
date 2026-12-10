@@ -276,7 +276,7 @@ class DeprecatedNames(torch.nn.Module):
         return results
 
 
-def test_deprecated_output_names(capfd):
+def test_deprecated_output_names(capfd, tmp_path):
     torch.set_warn_always(True)
     message = "the 'non_conservative_forces' quantity is deprecated"
     with torchscript_warning(capfd, match=message, printed=True):
@@ -291,6 +291,7 @@ def test_deprecated_output_names(capfd):
                 # when both names are declared, the current one is used
                 "features": ModelOutput(sample_kind="atom"),
                 "feature": ModelOutput(sample_kind="atom"),
+                "charges": ModelOutput(unit="e", sample_kind="atom"),
             },
             atomic_types=[1],
             interaction_range=0.0,
@@ -307,17 +308,24 @@ def test_deprecated_output_names(capfd):
 
     model = LegacyModel(atomistic)
 
-    # outputs are declared under their current name only, and per-atom outputs are
-    # also declared per system, since the legacy API allowed requesting both
-    outputs = model.capabilities().outputs
-    assert [(output.name, output.sample_kind) for output in outputs] == [
+    # outputs are declared under their current name only, and only the per-atom
+    # outputs whose per-system value is their sum are also declared per system
+    declared = [
         ("non_conservative_force", "atom"),
-        ("non_conservative_force", "system"),
         ("non_conservative_force/doubled", "atom"),
-        ("non_conservative_force/doubled", "system"),
         ("feature", "atom"),
-        ("feature", "system"),
+        ("charge", "atom"),
+        ("charge", "system"),
     ]
+    outputs = model.capabilities().outputs
+    assert [(output.name, output.sample_kind) for output in outputs] == declared
+
+    # the legacy plugin declares the same outputs
+    path = str(tmp_path / "deprecated-names.pt")
+    atomistic.save(path)
+    metatomic.load_plugin(legacy_plugin_path)
+    outputs = metatomic.load_model(path).capabilities().outputs
+    assert [(output.name, output.sample_kind) for output in outputs] == declared
 
     positions = np.array([[0.0, 0.0, 0.0], [1.0, 0.5, 0.0], [0.2, 1.5, 0.3]])
     system = system_with_pairs([1, 1, 1], positions, np.zeros((3, 3)), [False] * 3, [])
@@ -383,8 +391,8 @@ def test_per_atom_and_selected_atoms(atomistic, system):
     """
     With ``metatomic.torch``, outputs declared per-atom could also be requested
     per-system, and the model computed the per-system values. LegacyModel declares
-    such outputs with both sample kinds, and passes ``sample_kind="system"`` requests
-    to the legacy module.
+    per-atom energies with both sample kinds, and passes ``sample_kind="system"``
+    requests to the legacy module.
     """
     model = LegacyModel(atomistic)
     energies, _, _ = reference(system)

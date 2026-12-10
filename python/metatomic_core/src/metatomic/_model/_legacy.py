@@ -43,6 +43,10 @@ _DEPRECATED_PROPERTIES = {
     "velocity": "velocities",
 }
 
+# the legacy API allowed requesting any per-atom output per system; only keep this for
+# the quantities where the per-system value is the sum of the per-atom ones
+_SUMMED_QUANTITIES = ["energy", "energy_ensemble", "charge", "non_conservative_stress"]
+
 
 class LegacyModel(TorchModel):
     """
@@ -56,7 +60,8 @@ class LegacyModel(TorchModel):
     ``explicit_gradients`` of the legacy model are declared as explicit gradients, and
     only the remaining ones are computed with autograd.
 
-    Outputs with ``sample_kind="atom"`` can also be requested with
+    Per-atom ``energy``, ``energy_ensemble``, ``charge`` and
+    ``non_conservative_stress`` outputs can also be requested with
     ``sample_kind="system"``, and outputs declared with a deprecated name (e.g.
     ``non_conservative_forces``) are available under their current name
     (``non_conservative_force``).
@@ -144,10 +149,10 @@ class LegacyModel(TorchModel):
                     gradients=output.explicit_gradients,
                 )
                 for name, output in declared.items()
-                # the legacy API allowed requesting per-atom outputs per-system
                 for sample_kind in (
                     ["atom", "system"]
                     if output.sample_kind == "atom"
+                    and name.split("/")[0] in _SUMMED_QUANTITIES
                     else [output.sample_kind]
                 )
             ],

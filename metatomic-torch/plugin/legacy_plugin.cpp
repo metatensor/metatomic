@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <torch/torch.h>
 #include <torch/cuda.h>
@@ -132,6 +133,13 @@ static const std::unordered_map<std::string, std::string> DEPRECATED_PROPERTIES 
     {"velocity", "velocities"},
 };
 
+/// The legacy API allowed requesting any per-atom output per system; only keep
+/// this for the quantities where the per-system value is the sum of the
+/// per-atom ones
+static const std::unordered_set<std::string> SUMMED_QUANTITIES = {
+    "energy", "energy_ensemble", "charge", "non_conservative_stress",
+};
+
 /// Replace a deprecated base quantity in `name` with its current name
 static std::string current_name(const std::string& name) {
     auto it = DEPRECATED_NAMES.find(name.substr(0, name.find('/')));
@@ -244,8 +252,8 @@ static metatomic::ModelCapabilities legacy_capabilities(
         }
 
         auto sample_kinds = std::vector<std::string>{output->sample_kind()};
-        if (output->sample_kind() == "atom") {
-            // the legacy API allowed requesting per-atom outputs per-system
+        auto base = current.substr(0, current.find('/'));
+        if (output->sample_kind() == "atom" && SUMMED_QUANTITIES.count(base) != 0) {
             sample_kinds.emplace_back("system");
         }
 
