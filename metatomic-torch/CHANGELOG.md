@@ -16,10 +16,17 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 ### Removed
 -->
 
+## [Version 0.1.21](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.21) - 2026-12-10
+
 ### Fixed
 
 - `SymmetrizedModel` works with models whose keys depend on the systems
   evaluated together (e.g. one block per atomic type)
+- Samples are now actually checked when `check_consistency=True` is set.
+
+### Changed
+
+- `DFTD3` can now add dispersion corrections to `energy_ensemble` outputs.
 
 ## [Version 0.1.20](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.20) - 2026-12-01
 
