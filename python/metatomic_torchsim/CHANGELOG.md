@@ -17,6 +17,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Removed
 -->
 
+## [Version 0.1.9](https://github.com/metatensor/metatomic/releases/tag/metatomic-torchsim-v0.1.9) - 2026-12-10
+
 ### Fixed
 
 - Read per-system periodic boundary conditions from TorchSim states (`SimState.pbc` of shape `(n_systems, 3)` since [TorchSim/torch-sim#594](https://github.com/TorchSim/torch-sim/pull/594)), so batches mixing bulk, slab and molecular systems use each system's own `pbc`. Cell vectors along non-periodic directions are set to zero, as `System` requires and as `metatomic-ase` already does.
