@@ -111,8 +111,7 @@ static metatensor::TensorBlock block_to_core(const metatensor_torch::TensorBlock
     return result;
 }
 
-/// Deprecated quantity names and their current name, copied from
-/// metatomic-torch, which does not export this table
+/// Deprecated quantity names and their current name
 static const std::unordered_map<std::string, std::string> DEPRECATED_NAMES = {
     {"features", "feature"},
     {"non_conservative_forces", "non_conservative_force"},
