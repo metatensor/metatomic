@@ -390,8 +390,10 @@ jobs:
       - name: setup libtorch
         run: |
           curl --location --output libtorch.zip ${{ matrix.libtorch-url }}
-          unzip -q libtorch.zip -d $CMAKE_PREFIX_PATH/
-          mv $CMAKE_PREFIX_PATH/libtorch/* $CMAKE_PREFIX_PATH/
+          # unzip is not available on the Windows runners, use `cmake -E tar` instead
+          cmake -E tar xf libtorch.zip
+          mkdir -p $CMAKE_PREFIX_PATH
+          mv libtorch/* $CMAKE_PREFIX_PATH/
 
       - name: setup libmetatensor
         run: |
@@ -427,7 +429,7 @@ jobs:
           pip install build
 
           python -m build python/metatomic_torch --wheel --outdir=dist/
-          unzip -l dist/metatomic_torch*.whl | grep "_external.py"
+          python -m zipfile -l dist/metatomic_torch*.whl | grep "_external.py"
         env:
           METATOMIC_TORCH_PYTHON_USE_EXTERNAL_LIB: "ON"
           METATOMIC_TORCH_BUILD_WITH_TORCH_VERSION: ${{ matrix.torch-version }}.*
