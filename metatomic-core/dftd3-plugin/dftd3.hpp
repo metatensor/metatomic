@@ -6,10 +6,12 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <metatomic.hpp>
 
+#include "./cuda.hpp"
 #include "./tables.hpp"
 
 /// Options of the DFT-D3 plugin, all given as strings to `mta_load_model`
@@ -34,16 +36,27 @@ struct Dftd3Options {
     double cn_cutoff;
     /// add the analytic energy beyond `cutoff`, for periodic systems
     bool tail;
+    /// compute in double (`"precision": "fp64"`) instead of float
+    /// (`"precision": "mixed"`) on CUDA devices. The CPU implementation always
+    /// computes in double, and system totals are always summed in double.
+    bool fp64;
 };
 
 /// A model adding the DFT-D3(BJ) dispersion energy and its gradients (forces,
 /// virial) to the `energy` output of another model.
 ///
 /// DFT-D3 needs one full pair list, requested from the engine, and the atomic
-/// types of the wrapped model must be atomic numbers.
+/// types of the wrapped model must be atomic numbers. It runs on CPU and CUDA
+/// devices.
 class DFTD3 final: public metatomic::BaseModel {
 public:
     DFTD3(Dftd3Options options, metatomic::ExternalModel inner);
+    ~DFTD3() override;
+
+    DFTD3(const DFTD3&) = delete;
+    DFTD3& operator=(const DFTD3&) = delete;
+    DFTD3(DFTD3&&) = delete;
+    DFTD3& operator=(DFTD3&&) = delete;
 
     metatomic::ModelCapabilities capabilities() const override {
         return capabilities_;
@@ -72,8 +85,8 @@ private:
     /// The tables for the atomic numbers present in a system
     std::shared_ptr<const dftd3::ElementTables> element_tables(const std::vector<int32_t>& atomic_numbers);
 
-    /// Add the DFT-D3 energy and requested gradients to `energy`, in
-    /// `energy_unit`
+    /// Add the DFT-D3 energy and requested gradients to `energy` on CPU,
+    /// converting energies from Hartree with `energy_factor`
     template <typename T>
     void add_dftd3(
         const std::vector<metatomic::System>& systems,
@@ -81,6 +94,34 @@ private:
         const metatomic::Quantity& request,
         double energy_factor
     );
+
+    /// Same as `add_dftd3`, for systems on a CUDA device. This is implemented
+    /// in `cuda.cpp`.
+    void add_dftd3_cuda(
+        const std::vector<metatomic::System>& systems,
+        metatensor::TensorMap& energy,
+        const metatomic::Quantity& request,
+        double energy_factor,
+        std::optional<int64_t> stream
+    );
+
+    /// `In` is the floating point type of the systems, `T` the one DFT-D3
+    /// computes in
+    template <typename In, typename T>
+    void add_dftd3_cuda(
+        const std::vector<metatomic::System>& systems,
+        metatensor::TensorMap& energy,
+        const metatomic::Quantity& request,
+        double energy_factor,
+        std::optional<int64_t> stream
+    );
+
+    /// The covalent radii by atomic number on a CUDA device, in the floating
+    /// point type DFT-D3 computes in
+    std::shared_ptr<const dftd3::DeviceArray> device_radii(int32_t device);
+    /// The tables for the atomic numbers present in a system on a CUDA device,
+    /// in the floating point type DFT-D3 computes in
+    std::shared_ptr<const dftd3::DeviceTables> device_tables(int32_t device, const std::vector<int32_t>& atomic_numbers);
 
     Dftd3Options options_;
     metatomic::ExternalModel inner_;
@@ -93,4 +134,9 @@ private:
     /// reduced tables for each set of atomic numbers seen so far
     std::mutex element_tables_mutex_;
     std::map<std::vector<int32_t>, std::shared_ptr<const dftd3::ElementTables>> element_tables_;
+
+    /// covalent radii and reduced tables on each CUDA device
+    std::mutex device_tables_mutex_;
+    std::map<int32_t, std::shared_ptr<const dftd3::DeviceArray>> device_radii_;
+    std::map<std::pair<int32_t, std::vector<int32_t>>, std::shared_ptr<const dftd3::DeviceTables>> device_tables_;
 };

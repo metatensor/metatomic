@@ -181,3 +181,8 @@ ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
         }
     }
 }
+
+std::vector<double> dftd3::covalent_radii() {
+    const auto& rcov = embedded_tables().rcov;
+    return std::vector<double>(rcov.data.begin(), rcov.data.end());
+}

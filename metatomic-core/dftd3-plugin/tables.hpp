@@ -32,4 +32,8 @@ struct ElementTables {
     std::vector<double> c6;
 };
 
+/// Covalent radii of all elements, indexed by atomic number (index 0 is
+/// unused)
+std::vector<double> covalent_radii();
+
 } // namespace dftd3

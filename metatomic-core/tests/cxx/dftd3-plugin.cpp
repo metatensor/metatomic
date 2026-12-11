@@ -32,6 +32,9 @@ static Labels range_labels(const std::string& name, size_t count) {
 /// A model with a zero energy, used to look at the DFT-D3 energy alone
 class ZeroEnergy final: public BaseModel {
 public:
+    explicit ZeroEnergy(std::vector<ModelCapabilities::Device> devices = {ModelCapabilities::Device::CPU}):
+        devices_(std::move(devices)) {}
+
     ModelCapabilities capabilities() const override {
         auto energy = Quantity::builder()
             .name("energy")
@@ -45,7 +48,7 @@ public:
             .atomic_types({1, 6, 7, 8, 18})
             .interaction_range(0.0)
             .length_unit("Angstrom")
-            .supported_devices({ModelCapabilities::Device::CPU})
+            .supported_devices(devices_)
             .dtype(ModelCapabilities::DType::Float64)
             .add_output(energy)
             .build();
@@ -120,14 +123,25 @@ public:
         }
         return results;
     }
+
+private:
+    std::vector<ModelCapabilities::Device> devices_;
 };
 
+/// Load a `ZeroEnergy` model supporting the devices given by `load_from`
 static mta_status_t load_zero_energy(const char* load_from, const char* options_json, mta_model_t* model) {
     (void)options_json;
-    if (std::string(load_from) != "zero-energy") {
+    using Device = ModelCapabilities::Device;
+    auto name = std::string(load_from);
+    if (name == "zero-energy") {
+        *model = BaseModel::to_mta_model(std::make_unique<ZeroEnergy>());
+    } else if (name == "zero-energy-all-devices") {
+        *model = BaseModel::to_mta_model(std::make_unique<ZeroEnergy>(std::vector<Device>{Device::Metal, Device::CUDA, Device::CPU}));
+    } else if (name == "zero-energy-metal") {
+        *model = BaseModel::to_mta_model(std::make_unique<ZeroEnergy>(std::vector<Device>{Device::Metal}));
+    } else {
         return MTA_UNSUPPORTED_MODEL_ERROR;
     }
-    *model = BaseModel::to_mta_model(std::make_unique<ZeroEnergy>());
     return MTA_SUCCESS;
 }
 
@@ -492,6 +506,16 @@ TEST_CASE("DFT-D3 plugin") {
         CHECK(capabilities.atomic_types() == inner.atomic_types());
         CHECK(capabilities.outputs() == inner.outputs());
         CHECK(capabilities.interaction_range() == Approx(50.0 / unit_conversion_factor("Angstrom", "bohr")));
+        CHECK(capabilities.supported_devices() == std::vector<ModelCapabilities::Device>{ModelCapabilities::Device::CPU});
+
+        // DFT-D3 keeps the devices of the wrapped model it can run on
+        auto options = dftd3_options();
+        options["model"] = "zero-energy-all-devices";
+        auto all_devices = load_model("metatomic-dftd3-model", options.dump());
+        CHECK(all_devices.capabilities().supported_devices() == std::vector<ModelCapabilities::Device>{
+            ModelCapabilities::Device::CUDA,
+            ModelCapabilities::Device::CPU,
+        });
 
         auto metadata = model.metadata();
         CHECK(metadata.name() == "zero energy");
@@ -537,6 +561,14 @@ TEST_CASE("DFT-D3 plugin") {
         options = dftd3_options();
         options["cn_cutoff"] = "-1";
         CHECK_THROWS_WITH(load(options), Contains("DFT-D3 options 'cutoff' and 'cn_cutoff' must be positive"));
+
+        options = dftd3_options();
+        options["precision"] = "fp32";
+        CHECK_THROWS_WITH(load(options), Contains("DFT-D3 option 'precision' must be 'mixed' or 'fp64', got 'fp32'"));
+
+        options = dftd3_options();
+        options["model"] = "zero-energy-metal";
+        CHECK_THROWS_WITH(load(options), Contains("DFT-D3 runs on CPU and CUDA, but the wrapped model supports neither of them"));
 
         // the atomic types of the wrapped model must be atomic numbers
         options = dftd3_options();
