@@ -552,7 +552,7 @@ jobs:
         run: |
           python -m build python/metatomic_core --wheel --outdir=dist/
           # check that the wheel is using an external library
-          unzip -l dist/metatomic_core*.whl | grep "_external.py"
+          python -m zipfile -l dist/metatomic_core*.whl | grep "_external.py"
         env:
           METATOMIC_CORE_PYTHON_USE_EXTERNAL_LIB: "ON"
 

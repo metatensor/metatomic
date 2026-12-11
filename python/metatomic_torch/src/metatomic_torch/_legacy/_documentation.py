@@ -242,7 +242,7 @@ def load_model_extensions(path: str, extensions_directory: Optional[str] = None)
     If ``extensions_directory`` is provided, we look for the extensions and their
     dependencies in there first. If this function fails to load some library, it will
     produce a warning using Torch's warnings infrastructure. Users can set the
-    ``METATENSOR_DEBUG_EXTENSIONS_LOADING`` environment variable to get more
+    ``METATOMIC_DEBUG_EXTENSIONS_LOADING`` environment variable to get more
     informations about a failure in the standard error output.
 
     :param path: path to the exported model file

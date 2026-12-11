@@ -3,7 +3,7 @@ import torch
 
 import metatomic_torch as mta
 
-from ._tests_utils import torchscript_warning
+from .._tests_utils import torchscript_warning
 
 
 def test_pick_device_basic():

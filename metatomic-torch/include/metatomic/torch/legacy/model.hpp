@@ -10,6 +10,7 @@
 
 #include "metatomic/torch/legacy/output.hpp"
 #include "metatomic/torch/metadata.hpp"
+#include "metatomic/torch/misc.hpp"
 #include "metatomic/torch/exports.h"
 
 namespace metatomic_torch {
@@ -93,15 +94,6 @@ METATOMIC_TORCH_EXPORT ModelMetadata read_model_metadata(std::string path);
 /// Check the exported atomistic model at the given `path`, and warn/error as
 /// required. This should be called after `load_model_extensions`
 METATOMIC_TORCH_EXPORT void check_atomistic_model(std::string path);
-
-/// Load all extensions and extensions dependencies for the model at the given
-/// `path`, trying to find extensions and dependencies in the given
-/// `extensions`. Users can set the `METATENSOR_DEBUG_EXTENSIONS_LOADING`
-/// environment variable to get more information when loading fails.
-METATOMIC_TORCH_EXPORT void load_model_extensions(
-    std::string path,
-    c10::optional<std::string> extensions_directory
-);
 
 /// Check and then load the atomistic model at the given `path`.
 ///

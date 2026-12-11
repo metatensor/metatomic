@@ -6,27 +6,25 @@ by wrapping them in a :py:class:`metatomic.TorchModel`.
 
 import collections
 import copy
-import ctypes
 import os
 from typing import Optional
 
 import metatensor as mts
 import torch
-from metatensor._c_api import mts_labels_t
 
-from metatomic_torch import (
-    ModelOutput,
-    is_atomistic_model,
-    load_atomistic_model,
-    pick_device,
+from metatomic import (
+    ModelCapabilities,
+    ModelMetadata,
+    PairListOptions,
+    Quantity,
+    System,
+    TorchModel,
 )
-from metatomic_torch import System as TorchSystem
 
-from .._capabilities import ModelCapabilities
-from .._metadata import ModelMetadata
-from .._quantity import Quantity
-from .._system import PairListOptions, System
-from ._torch import TorchModel
+from .. import System as TorchSystem
+from .._conversions import convert_block, convert_labels, convert_tensor
+from . import ModelOutput, pick_device
+from ._model import is_atomistic_model, load_atomistic_model
 
 
 # legacy device names that are spelled differently in metatomic
@@ -52,8 +50,11 @@ class LegacyModel(TorchModel):
     .. code-block:: python
 
         import metatomic
+        import metatomic.torch
 
-        model = metatomic.LegacyModel("model.pt", extensions_directory="extensions/")
+        model = metatomic.torch.LegacyModel(
+            "model.pt", extensions_directory="extensions/"
+        )
         energy = metatomic.Quantity(
             name="energy", unit="eV", sample_kind="system", gradients=["positions"]
         )
@@ -228,7 +229,7 @@ class LegacyModel(TorchModel):
 
         torch_selected = None
         if selected_atoms is not None:
-            torch_selected = _convert_labels(selected_atoms, mts.torch, device)
+            torch_selected = convert_labels(selected_atoms, mts.torch, device)
 
         # the legacy API is keyed by name, so the same name requested with different
         # sample kinds needs separate calls
@@ -250,7 +251,7 @@ class LegacyModel(TorchModel):
                 tensor = values[outputs[i].name]
                 if device != systems_device:
                     tensor = tensor.to(device=systems_device)
-                results[i] = _convert_tensor(tensor, mts)
+                results[i] = convert_tensor(tensor, mts)
 
         return results
 
@@ -261,12 +262,12 @@ class LegacyModel(TorchModel):
             self._neighbor_lists, self._pair_lists, strict=True
         ):
             # the pair vectors are already registered with autograd by TorchModel
-            pairs = _convert_block(system.pairs(options), mts.torch)
+            pairs = convert_block(system.pairs(options), mts.torch)
             result.add_pairs(torch_options, pairs)
 
         for name in system.known_custom_data():
             result.add_custom_data(
-                name, _convert_tensor(system.custom_data(name), mts.torch)
+                name, convert_tensor(system.custom_data(name), mts.torch)
             )
 
         return result
@@ -281,42 +282,3 @@ def _unique_name_batches(outputs: list[Quantity]) -> list[list[int]]:
         batches[counts[output.name]].append(i)
         counts[output.name] += 1
     return list(batches.values())
-
-
-# Conversions between metatensor (core) and metatensor.torch, without copying any
-# data. ``mts_module`` is the module to convert to, either ``metatensor`` or
-# ``metatensor.torch``.
-
-
-def _convert_labels(labels, mts_module, device):
-    ptr = labels.release()
-    if mts_module is mts.torch:
-        ptr = ctypes.cast(ptr, ctypes.c_void_p).value
-    else:
-        ptr = ctypes.cast(ptr, ctypes.POINTER(mts_labels_t))
-
-    labels = mts_module.Labels.unsafe_from_ptr(ptr, array_backend="torch")
-    return labels.to(device=device)
-
-
-def _convert_block(block, mts_module):
-    # The two bindings read each other's arrays through DLPack, which does not keep the
-    # autograd graph, so blocks are re-created around the same values instead of sharing
-    # the C objects.
-    device = block.values.device
-    result = mts_module.TensorBlock(
-        values=block.values,
-        samples=_convert_labels(block.samples, mts_module, device),
-        components=[_convert_labels(c, mts_module, device) for c in block.components],
-        properties=_convert_labels(block.properties, mts_module, device),
-    )
-    for parameter, gradient in block.gradients():
-        result.add_gradient(parameter, _convert_block(gradient, mts_module))
-    return result
-
-
-def _convert_tensor(tensor, mts_module):
-    blocks = [_convert_block(block, mts_module) for block in tensor.blocks()]
-    device = blocks[0].values.device if blocks else tensor.device
-    keys = _convert_labels(tensor.keys, mts_module, device)
-    return mts_module.TensorMap(keys, blocks)

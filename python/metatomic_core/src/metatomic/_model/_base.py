@@ -121,6 +121,28 @@ class BaseModel(abc.ABC):
             requested output, in the same order
         """
 
+    # The methods below are called by `execute_model` (through `_as_mta_model_t`) to
+    # get the capabilities, metadata and requests of the model. By default, they call
+    # the corresponding public methods. Subclasses where the public methods do not
+    # follow the interface of `BaseModel` (e.g. `metatomic.torch.TorchScriptModel`,
+    # which uses TorchScript types) can override them.
+
+    def _mta_capabilities(self) -> ModelCapabilities:
+        return self.capabilities()
+
+    def _mta_metadata(self) -> ModelMetadata:
+        return self.metadata()
+
+    def _mta_requested_pair_lists(
+        self, requested_outputs: list[Quantity]
+    ) -> list[PairListOptions]:
+        return self.requested_pair_lists(requested_outputs)
+
+    def _mta_requested_inputs(
+        self, requested_outputs: list[Quantity]
+    ) -> list[Quantity]:
+        return self.requested_inputs(requested_outputs)
+
     def _as_mta_model_t(self) -> mta_model_t:
         """
         Build a ``mta_model_t`` pointing at this model, without taking ownership of it.
@@ -178,7 +200,7 @@ def _check_list_of(values, cls, function: str):
 
 def _mta_model_capabilities(model_data, capabilities_json):
     try:
-        capabilities = _model_from_data(model_data).capabilities()
+        capabilities = _model_from_data(model_data)._mta_capabilities()
         if not isinstance(capabilities, ModelCapabilities):
             raise TypeError(
                 "capabilities() must return a ModelCapabilities, "
@@ -193,7 +215,7 @@ def _mta_model_capabilities(model_data, capabilities_json):
 
 def _mta_model_metadata(model_data, metadata_json):
     try:
-        metadata = _model_from_data(model_data).metadata()
+        metadata = _model_from_data(model_data)._mta_metadata()
         if not isinstance(metadata, ModelMetadata):
             raise TypeError(
                 f"metadata() must return a ModelMetadata, got {type(metadata)}"
@@ -215,7 +237,7 @@ def _mta_model_requested_pair_lists(
         ]
 
         model = _model_from_data(model_data)
-        pair_lists = model.requested_pair_lists(requested_outputs)
+        pair_lists = model._mta_requested_pair_lists(requested_outputs)
 
         _check_list_of(pair_lists, PairListOptions, "requested_pair_lists")
         _set_json_output(pair_options_json, [p.to_dict() for p in pair_lists])
@@ -233,7 +255,7 @@ def _mta_model_requested_inputs(model_data, requested_outputs_json, inputs_json)
         ]
 
         model = _model_from_data(model_data)
-        inputs = model.requested_inputs(requested_outputs)
+        inputs = model._mta_requested_inputs(requested_outputs)
         _check_list_of(inputs, Quantity, "requested_inputs")
         _set_json_output(inputs_json, [i.to_dict() for i in inputs])
         return mta_status_t.MTA_SUCCESS

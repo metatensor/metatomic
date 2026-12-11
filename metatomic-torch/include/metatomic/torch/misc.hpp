@@ -46,6 +46,18 @@ METATOMIC_TORCH_EXPORT torch::Tensor save_buffer(const System& system);
 /// tensor on CPU.
 METATOMIC_TORCH_EXPORT System load_buffer(torch::Tensor buffer);
 
+/// Load all the TorchScript extensions and extensions dependencies recorded
+/// in the exported model at the given `path`, before loading the model itself
+/// with `torch::jit::load`. This looks for the extensions and dependencies in
+/// `extensions_directory` if given, and then tries to load them by name. This
+/// only warns if a library can not be loaded. Users can set the
+/// `METATOMIC_DEBUG_EXTENSIONS_LOADING` environment variable to get more
+/// information when loading fails.
+METATOMIC_TORCH_EXPORT void load_model_extensions(
+    std::string path,
+    c10::optional<std::string> extensions_directory
+);
+
 } // namespace metatomic_torch
 
 #endif

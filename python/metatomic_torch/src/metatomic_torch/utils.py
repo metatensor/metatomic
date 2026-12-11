@@ -43,16 +43,29 @@ else:
     """
 
 if sys.platform == "win32":
-    legacy_plugin_path = os.path.join(
-        _prefix, "bin", "metatomic-torch-legacy-plugin.so"
-    )
+    legacy_plugin_path = os.path.join(_prefix, "bin", "metatomic-legacy-plugin.so")
 else:
     legacy_plugin_path = os.path.join(
-        _prefix, "libexec", "metatomic", "metatomic-torch-legacy-plugin.so"
+        _prefix, "libexec", "metatomic", "metatomic-legacy-plugin.so"
     )
 """
 Path to the metatomic plugin loading models exported with
 :py:class:`metatomic.torch.AtomisticModel`. Load it with
+:py:func:`metatomic.load_plugin`, then load the exported model with
+:py:func:`metatomic.load_model`.
+"""
+
+if sys.platform == "win32":
+    torchscript_plugin_path = os.path.join(
+        _prefix, "bin", "metatomic-torchscript-plugin.so"
+    )
+else:
+    torchscript_plugin_path = os.path.join(
+        _prefix, "libexec", "metatomic", "metatomic-torchscript-plugin.so"
+    )
+"""
+Path to the metatomic plugin loading models exported with
+:py:meth:`metatomic.torch.TorchScriptModel.save`. Load it with
 :py:func:`metatomic.load_plugin`, then load the exported model with
 :py:func:`metatomic.load_model`.
 """
