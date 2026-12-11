@@ -148,11 +148,11 @@ print(model.capabilities().outputs[0].gradients)
 
 def system_from_atoms(atoms, options):
     system = System(
-        "angstrom",
         atoms.numbers.astype(np.int32),
         atoms.positions,
         atoms.cell[:],
         atoms.pbc,
+        length_unit="angstrom",
     )
 
     neighbors = vesin.NeighborList(cutoff=options.cutoff, full_list=options.full_list)

@@ -12,8 +12,8 @@ from metatensor._status import check_status
 
 from .._quantity import Quantity
 from .._system import PairListOptions, System
-from .._utils import unit_conversion_factor
-from ._autograd import AutogradModel
+from .._utils import stream_synchronize, unit_conversion_factor
+from ._autograd import AutogradModel, declared_output
 
 
 try:
@@ -336,16 +336,31 @@ class JaxModel(AutogradModel):
         systems: list[System],
         selected_atoms: Optional[Labels],
         requested_outputs: list[Quantity],
+        stream: Optional[int],
     ) -> list[TensorMap]:
         """
         Run the model by calling :py:meth:`forward`, and compute the gradients that
         the model does not compute explicitly with :py:func:`jax.vjp`.
 
+        JAX can not run on a ``stream`` it does not own: this waits for the work on
+        ``stream`` to finish before running the model, and for the outputs to be
+        computed before returning.
+
         This method should not be called directly, use :py:func:`execute_model`
         instead. It should also not be overridden by subclasses.
         """
         systems = [JaxSystem.from_system(system) for system in systems]
-        return self._execute(systems, selected_atoms, requested_outputs)
+        if stream is not None and len(systems) != 0:
+            stream_synchronize(systems[0].positions.__dlpack_device__(), stream)
+
+        outputs = self._execute(systems, selected_atoms, requested_outputs)
+        for tensor in outputs:
+            for block in tensor.blocks():
+                jax.block_until_ready(block.values)
+                for _, gradient in block.gradients():
+                    jax.block_until_ready(gradient.values)
+
+        return outputs
 
     def evaluate(
         self,
@@ -386,7 +401,7 @@ class JaxModel(AutogradModel):
         capabilities = self.capabilities()
         declared = []
         for request in outputs:
-            output = capabilities.find_output(request)
+            output = declared_output(capabilities, request)
             if output is None:
                 raise ValueError(
                     f"this model can not compute '{request.name}' with sample kind "

@@ -111,11 +111,11 @@ class PairModel(JaxModel):
 
 def make_system(positions, cell, pairs, vectors_offset=0.0, length_unit="angstrom"):
     system = System(
-        length_unit,
         np.array([1, 6, 8], dtype=np.int32),
         np.array(positions, dtype=np.float32),
         np.array(cell, dtype=np.float32),
         np.array([np.any(c != 0.0) for c in np.array(cell)]),
+        length_unit=length_unit,
     )
 
     pairs = np.array(pairs, dtype=np.int32)
@@ -177,8 +177,8 @@ def test_requested_pair_lists():
         PairListOptions(cutoff=5.0, full_list=False, strict=True),
         PairListOptions(cutoff=3.0, full_list=True, strict=True),
     ]
-    assert requested[0].requestors == ["PairModel", "PairModel.pairs"]
-    assert requested[1].requestors == ["PairModel.nested.0"]
+    assert requested[0].requested_by == ["PairModel", "PairModel.pairs"]
+    assert requested[1].requested_by == ["PairModel.nested.0"]
 
 
 def test_requested_inputs():
@@ -428,7 +428,20 @@ def test_float64_requires_x64():
     system, _ = make_system(POSITIONS, CELL, PAIRS)
     message = "jax_enable_x64"
     with pytest.raises(ValueError, match=message):
-        Float64().execute_inner([system], None, [ENERGY])
+        Float64().execute_inner([system], None, [ENERGY], None)
+
+
+def test_execute_inner_stream(monkeypatch):
+    synchronized = []
+    monkeypatch.setattr(
+        "metatomic._model._jax.stream_synchronize",
+        lambda device, stream: synchronized.append((tuple(device), stream)),
+    )
+
+    system, vectors = make_system(POSITIONS, CELL, PAIRS)
+    (result,) = PairModel().execute_inner([system], None, [ENERGY], 7)
+    assert synchronized == [((1, 0), 7)]
+    np.testing.assert_allclose(result.block().values.ravel(), [(vectors**2).sum()])
 
 
 def jax_system(positions, cell, pairs, length_unit="angstrom"):

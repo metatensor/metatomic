@@ -35,6 +35,14 @@ def supports_autograd(quantity: Quantity) -> bool:
     return quantity.name.split("/")[0] in AUTOGRAD_STANDARD_QUANTITIES
 
 
+def declared_output(capabilities: ModelCapabilities, request: Quantity):
+    """The output of ``capabilities`` with the name and sample kind of ``request``."""
+    for output in capabilities.outputs:
+        if output.name == request.name and output.sample_kind == request.sample_kind:
+            return output
+    return None
+
+
 def _wrap_method(implementation, name: str):
     """
     Wrap the ``implementation`` of method ``name`` to add the behavior defined in the
@@ -139,7 +147,7 @@ class AutogradModel(BaseModel):
         inner_outputs = []
         autograd_gradients = []
         for request in requested_outputs:
-            declared = capabilities.find_output(request)
+            declared = declared_output(capabilities, request)
             explicit = [] if declared is None else declared.gradients
 
             gradients = [g for g in request.gradients if g not in explicit]
@@ -214,14 +222,14 @@ class AutogradModel(BaseModel):
                     cutoff=new_options.cutoff,
                     full_list=new_options.full_list,
                     strict=new_options.strict,
-                    requestors=new_options.requestors,
+                    requested_by=new_options.requested_by,
                 )
-                new_options.add_requestor(name)
+                new_options.add_request(name)
 
                 for existing in requested:
                     if existing == new_options:
-                        for requestor in new_options.requestors:
-                            existing.add_requestor(requestor)
+                        for request in new_options.requested_by:
+                            existing.add_request(request)
                         break
                 else:
                     requested.append(new_options)
