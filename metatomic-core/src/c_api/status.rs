@@ -47,7 +47,7 @@ pub enum mta_status_t {
     /// current plugin
     MTA_UNSUPPORTED_MODEL_ERROR = 7,
     /// Status code used by model for any error that does not fit the cases above
-    MTA_MODEL_ERROR = 8,
+    MTA_MODEL_ERROR = 9,
     /// Status code used when there is an internal error
     MTA_INTERNAL_ERROR = 255,
 }
