@@ -156,7 +156,7 @@ typedef enum mta_status_t {
   /**
    * Status code used by model for any error that does not fit the cases above
    */
-  MTA_MODEL_ERROR = 9,
+  MTA_MODEL_ERROR = 8,
   /**
    * Status code used when there is an internal error
    */
