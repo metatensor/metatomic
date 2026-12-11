@@ -37,7 +37,7 @@ static double parse_double(const std::string& value, const std::string& name) {
 Dftd3Options::Dftd3Options(const std::map<std::string, std::string>& options) {
     const std::set<std::string> REQUIRED_KEYS = {"model", "a1", "a2", "s8"};
     const std::set<std::string> OPTIONAL_KEYS = {
-        "model_plugin", "model_options", "s6", "cutoff", "cn_cutoff", "tail",
+        "model_plugin", "model_options", "s6", "cutoff", "cn_cutoff", "tail", "precision",
     };
 
     for (const auto& item: options) {
@@ -85,6 +85,15 @@ Dftd3Options::Dftd3Options(const std::map<std::string, std::string>& options) {
     } else {
         throw metatomic::Error("DFT-D3 option 'tail' must be 'true' or 'false', got '" + tail + "'");
     }
+
+    auto precision = get("precision", "mixed");
+    if (precision == "mixed") {
+        this->fp64 = false;
+    } else if (precision == "fp64") {
+        this->fp64 = true;
+    } else {
+        throw metatomic::Error("DFT-D3 option 'precision' must be 'mixed' or 'fp64', got '" + precision + "'");
+    }
 }
 
 //============================================================================//
@@ -97,7 +106,7 @@ namespace {
 template <typename T>
 metatensor::DLPackArray<T> cpu_array(metatomic::DLPackTensor tensor, const char* name) {
     if (tensor->dl_tensor.device.device_type != kDLCPU) {
-        throw metatomic::Error(std::string("DFT-D3 only runs on CPU, but the systems' ") + name + " are on another device");
+        throw metatomic::Error(std::string("DFT-D3: the systems' ") + name + " are not on CPU, but their positions are");
     }
     return metatensor::DLPackArray<T>(tensor.release());
 }
@@ -113,7 +122,7 @@ public:
 
         if (tensor.device.device_type != kDLCPU) {
             this->release();
-            throw metatomic::Error("DFT-D3 only runs on CPU, but the model outputs are on another device");
+            throw metatomic::Error("DFT-D3: the model outputs are not on CPU, but the systems are");
         }
 
         if (tensor.dtype.code != kDLFloat || tensor.dtype.bits != 8 * sizeof(T) || tensor.dtype.lanes != 1) {
@@ -183,10 +192,11 @@ private:
     std::vector<int64_t> strides_;
 };
 
-/// Whether the values of `block` can be modified in place
+/// Whether the values of `block` can be modified in place, on the device they
+/// are stored on
 bool block_is_writable(metatensor::TensorBlock& block) {
     auto array = block.mts_array();
-    auto* managed = array.as_dlpack({kDLCPU, 0}, nullptr, {DLPACK_MAJOR_VERSION, DLPACK_MINOR_VERSION});
+    auto* managed = array.as_dlpack(array.device(), nullptr, {DLPACK_MAJOR_VERSION, DLPACK_MINOR_VERSION});
     auto writable = WritableValues<double>::is_writable(managed);
     if (managed->deleter != nullptr) {
         managed->deleter(managed);
@@ -248,15 +258,23 @@ DFTD3::DFTD3(Dftd3Options options, metatomic::ExternalModel inner):
         throw metatomic::Error("DFT-D3 needs a model with a per-system 'energy' output");
     }
 
-    const auto& devices = capabilities_.supported_devices();
-    auto cpu = metatomic::ModelCapabilities::Device::CPU;
-    if (std::find(devices.begin(), devices.end(), cpu) == devices.end()) {
-        throw metatomic::Error("DFT-D3 only runs on CPU, but the wrapped model does not support CPU");
+    // keep the devices of the wrapped model DFT-D3 can run on, in the same
+    // order of preference
+    auto devices = std::vector<metatomic::ModelCapabilities::Device>();
+    for (auto device: capabilities_.supported_devices()) {
+        if (device == metatomic::ModelCapabilities::Device::CPU || device == metatomic::ModelCapabilities::Device::CUDA) {
+            devices.push_back(device);
+        }
     }
-    capabilities_.set_supported_devices({cpu});
+    if (devices.empty()) {
+        throw metatomic::Error("DFT-D3 runs on CPU and CUDA, but the wrapped model supports neither of them");
+    }
+    capabilities_.set_supported_devices(devices);
 
     capabilities_.set_interaction_range(std::max(capabilities_.interaction_range(), pairs_.cutoff()));
 }
+
+DFTD3::~DFTD3() = default;
 
 metatomic::ModelMetadata DFTD3::metadata() const {
     auto metadata = inner_.metadata();
@@ -352,7 +370,15 @@ std::vector<metatensor::TensorMap> DFTD3::execute_inner(
             energy = energy.clone();
         }
 
-        auto dtype_bits = systems[0].positions()->dl_tensor.dtype.bits;
+        auto positions = systems[0].positions();
+        if (positions->dl_tensor.device.device_type == kDLCUDA) {
+            this->add_dftd3_cuda(systems, energy, request, energy_factor, stream);
+            continue;
+        } else if (positions->dl_tensor.device.device_type != kDLCPU) {
+            throw metatomic::Error("DFT-D3 only runs on CPU and CUDA devices");
+        }
+
+        auto dtype_bits = positions->dl_tensor.dtype.bits;
         if (dtype_bits == 64) {
             this->add_dftd3<double>(systems, energy, request, energy_factor);
         } else if (dtype_bits == 32) {

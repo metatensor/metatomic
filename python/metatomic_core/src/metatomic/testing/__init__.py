@@ -34,6 +34,7 @@ def plugins_directory():
 
 _PLUGINS_FILES = {
     "lj": "metatomic-lj-plugin.so",
+    "dftd3": "metatomic-dftd3-plugin.so",
 }
 
 
