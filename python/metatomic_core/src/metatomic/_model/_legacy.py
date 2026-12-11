@@ -21,6 +21,7 @@ from metatomic_torch import (
     pick_device,
 )
 from metatomic_torch import System as TorchSystem
+from metatomic_torch._quantities import current_quantity_name
 
 from .._capabilities import ModelCapabilities
 from .._metadata import ModelMetadata
@@ -31,6 +32,20 @@ from ._torch import TorchModel
 
 # legacy device names that are spelled differently in metatomic
 _RENAMED_DEVICES = {"mps": "metal"}
+
+# metatomic-torch also accepted the deprecated name of these outputs as the name of
+# their properties, metatomic-core only accepts the current one
+_DEPRECATED_PROPERTIES = {
+    "non_conservative_force": "non_conservative_forces",
+    "position": "positions",
+    "momentum": "momenta",
+    "mass": "masses",
+    "velocity": "velocities",
+}
+
+# the legacy API allowed requesting any per-atom output per system; only keep this for
+# the quantities where the per-system value is the sum of the per-atom ones
+_SUMMED_QUANTITIES = ["energy", "energy_ensemble", "charge"]
 
 
 class LegacyModel(TorchModel):
@@ -45,9 +60,10 @@ class LegacyModel(TorchModel):
     ``explicit_gradients`` of the legacy model are declared as explicit gradients, and
     only the remaining ones are computed with autograd.
 
-    Outputs declared with ``sample_kind="atom"`` are also declared with
-    ``sample_kind="system"``, since the legacy API allowed requesting both. Outputs
-    keep the name declared by the model, deprecated names are not translated.
+    Per-atom ``energy``, ``energy_ensemble`` and ``charge`` outputs can also be
+    requested with ``sample_kind="system"``, and outputs declared with a deprecated
+    name (e.g. ``non_conservative_forces``) are available under their current name
+    (``non_conservative_force``).
 
     .. code-block:: python
 
@@ -102,10 +118,17 @@ class LegacyModel(TorchModel):
         self._legacy_devices = list(capabilities.supported_devices)
 
         # AtomisticModel also lists outputs under their deprecated or current names,
-        # only keep the names declared by the model
+        # only keep the names declared by the model, indexed by their current name. A
+        # deprecated name is ignored if the model also declares the current one.
+        self._legacy_names = {}
+        for name in model._model_capabilities_outputs_names:
+            current = current_quantity_name(name)
+            if current == name or current not in self._legacy_names:
+                self._legacy_names[current] = name
+
         declared = {
-            name: capabilities.outputs[name]
-            for name in model._model_capabilities_outputs_names
+            name: capabilities.outputs[legacy_name]
+            for name, legacy_name in self._legacy_names.items()
         }
         self._capabilities = ModelCapabilities(
             atomic_types=list(capabilities.atomic_types),
@@ -125,10 +148,10 @@ class LegacyModel(TorchModel):
                     gradients=output.explicit_gradients,
                 )
                 for name, output in declared.items()
-                # the legacy API allowed requesting per-atom outputs per-system
                 for sample_kind in (
                     ["atom", "system"]
                     if output.sample_kind == "atom"
+                    and name.split("/")[0] in _SUMMED_QUANTITIES
                     else [output.sample_kind]
                 )
             ],
@@ -230,6 +253,8 @@ class LegacyModel(TorchModel):
         if selected_atoms is not None:
             torch_selected = _convert_labels(selected_atoms, mts.torch, device)
 
+        legacy_names = [self._legacy_names.get(o.name, o.name) for o in outputs]
+
         # the legacy API is keyed by name, so the same name requested with different
         # sample kinds needs separate calls
         results = [None] * len(outputs)
@@ -237,7 +262,7 @@ class LegacyModel(TorchModel):
             # like AtomisticModel, give the requests to the module as-is: it computes
             # outputs in the declared units, and execute_model converts them
             legacy_outputs = {
-                outputs[i].name: ModelOutput(
+                legacy_names[i]: ModelOutput(
                     unit=outputs[i].unit,
                     sample_kind=outputs[i].sample_kind,
                     explicit_gradients=outputs[i].gradients,
@@ -247,10 +272,11 @@ class LegacyModel(TorchModel):
             }
             values = self.model(torch_systems, legacy_outputs, torch_selected)
             for i in batch:
-                tensor = values[outputs[i].name]
+                tensor = values[legacy_names[i]]
                 if device != systems_device:
                     tensor = tensor.to(device=systems_device)
-                results[i] = _convert_tensor(tensor, mts)
+                tensor = _convert_tensor(tensor, mts)
+                results[i] = _current_properties(tensor, outputs[i].name)
 
         return results
 
@@ -320,3 +346,11 @@ def _convert_tensor(tensor, mts_module):
     device = blocks[0].values.device if blocks else tensor.device
     keys = _convert_labels(tensor.keys, mts_module, device)
     return mts_module.TensorMap(keys, blocks)
+
+
+def _current_properties(tensor: mts.TensorMap, name: str) -> mts.TensorMap:
+    base = name.split("/")[0]
+    deprecated = _DEPRECATED_PROPERTIES.get(base)
+    if tensor.property_names != [deprecated]:
+        return tensor
+    return mts.rename_dimension(tensor, "properties", deprecated, base)

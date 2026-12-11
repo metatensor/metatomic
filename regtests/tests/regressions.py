@@ -4,9 +4,9 @@ import glob
 import os
 import sys
 
-import metatensor_torch as mts
+import metatensor
+import numpy as np
 import pytest
-import torch
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,6 +17,7 @@ CASE_IDS = [os.path.basename(os.path.dirname(case)) for case in CASES]
 sys.path.append(ROOT)
 
 import metatomic_regtest  # noqa E401
+from metatomic_regtest import engine  # noqa E401
 
 
 def _print_block_mismatches(prefix, block, expected_block, rtol, atol, max_elements):
@@ -36,24 +37,24 @@ def _print_block_mismatches(prefix, block, expected_block, rtol, atol, max_eleme
         print(f"{prefix} components differ")
         return
 
-    values = block.values.detach().cpu()
-    expected_values = expected_block.values.detach().cpu().to(values.dtype)
+    values = np.asarray(block.values)
+    expected_values = np.asarray(expected_block.values).astype(values.dtype)
     if values.shape != expected_values.shape:
         print(f"{prefix} shape {values.shape} != expected {expected_values.shape}")
         return
 
-    diff = torch.abs(values - expected_values)
-    not_close = diff > atol + rtol * torch.abs(expected_values)
+    diff = np.abs(values - expected_values)
+    not_close = diff > atol + rtol * np.abs(expected_values)
     n_failing = int(not_close.sum())
     if n_failing == 0:
         return
 
     print(
-        f"{prefix} {n_failing}/{values.numel()} elements not close, "
-        f"max abs diff={float(diff.max()) if diff.numel() > 0 else 0.0:.2g}"
+        f"{prefix} {n_failing}/{values.size} elements not close, "
+        f"max abs diff={float(diff.max()) if diff.size > 0 else 0.0:.2g}"
     )
 
-    for index in torch.nonzero(not_close)[:max_elements]:
+    for index in np.argwhere(not_close)[:max_elements]:
         index = index.tolist()
         sample = block.samples.entry(index[0]).print()
         components = [
@@ -107,15 +108,17 @@ def _print_mismatches(name, actual, expected, rtol, atol, max_elements=5):
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
 def test_regression(case):
     input = metatomic_regtest.load_input(case)
-    model = metatomic_regtest.load_model(input.model)
-    outputs = metatomic_regtest.run_model(model, input)
+
+    model = engine.load_model(input.model)
+    outputs = engine.run_model(model, input)
     expected = metatomic_regtest.load_expected(input)
 
     for name in input.outputs:
+        reference = expected[name]
         try:
-            mts.allclose_raise(
+            metatensor.allclose_raise(
                 outputs[name],
-                expected[name],
+                reference,
                 rtol=input.outputs[name]["rtol"],
                 atol=input.outputs[name]["atol"],
             )
@@ -123,7 +126,7 @@ def test_regression(case):
             _print_mismatches(
                 name,
                 outputs[name],
-                expected[name],
+                reference,
                 rtol=input.outputs[name]["rtol"],
                 atol=input.outputs[name]["atol"],
             )
