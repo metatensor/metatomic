@@ -163,6 +163,9 @@ jobs:
       - name: check that C API functions are all documented
         run: |
           python scripts/check-c-api-docs.py
+      
+      - name: check that C API declarations are up to date
+        run: |
           python scripts/update-declarations.py
           git diff --exit-code
 
