@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -16,10 +17,12 @@ namespace metatomic {
 class DLPackTensor final {
 public:
     /// Create an empty wrapper, not owning any tensor.
-    DLPackTensor() = default;
+    DLPackTensor(): DLPackTensor(nullptr) {}
 
     /// Take ownership of an existing DLPack managed tensor.
-    explicit DLPackTensor(DLManagedTensorVersioned* tensor): tensor_(tensor) {}
+    explicit DLPackTensor(DLManagedTensorVersioned* tensor): tensor_(tensor) {
+        (void)reserved_;
+    }
 
     /// The managed tensor is freed through its own deleter on destruction.
     ~DLPackTensor() = default;
@@ -69,6 +72,10 @@ private:
     };
 
     std::unique_ptr<DLManagedTensorVersioned, Deleter> tensor_;
+
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[16] = {};
 };
 
 namespace details {

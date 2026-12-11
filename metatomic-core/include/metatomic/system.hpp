@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -50,6 +51,8 @@ public:
         DLPackTensor cell,
         DLPackTensor pbc
     ) {
+        (void)reserved_;
+
         auto status = mta_system_create(
             length_unit.c_str(),
             types.release(),
@@ -335,6 +338,10 @@ private:
 
     mta_system_t* system_ = nullptr;
     bool is_view_ = false;
+
+    /// reserved space for future expansion of the class without breaking
+    /// ABI compatibility
+    uint8_t reserved_[15] = {};
 };
 
 } // namespace metatomic
