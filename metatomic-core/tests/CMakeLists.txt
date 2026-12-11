@@ -88,9 +88,10 @@ function(metatomic_add_test source target)
     target_compile_definitions(${target} PRIVATE
         PLUGIN_DIR="$<TARGET_FILE_DIR:test-c-plugin>"
         LJ_PLUGIN_PATH="$<TARGET_FILE:metatomic-lj-plugin>"
+        DFTD3_PLUGIN_PATH="$<TARGET_FILE:metatomic-dftd3-plugin>"
     )
 
-    add_dependencies(${target} metatomic-lj-plugin)
+    add_dependencies(${target} metatomic-lj-plugin metatomic-dftd3-plugin)
 
     add_test(
         NAME ${target}
