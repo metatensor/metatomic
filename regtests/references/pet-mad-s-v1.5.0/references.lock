@@ -1,10 +1,9 @@
 {
-  "input_sha256": "ef2e3da98a5a76cc3ce1e06a6cbe9f9f581ad3118c7a3d17b2c64f0d48ad5d89",
+  "input_sha256": "c24282d6976724b960b5ac6b02e1b8be43372de002a9d3ea0054d10ce3011f67",
   "references_sha256": {
     "energy.mts": "ba17622242ca5b6920dba9fb38f44a21134012145dd2b22dd231eb1175a626c8",
     "feature.mts": "139f5413c896ceeead9941fd1389d19a7018babaa779627716dad89ad116c44f",
-    "nc_force.mts": "725f1f262ad3c30f948c5a65a197a62219fd7175632dc2d41bf856650976643e",
-    "nc_stress.mts": "39eb71237c8bf587db5690267be5cbf76b47b91b487959488a34f75961caf51f"
+    "nc_force.mts": "725f1f262ad3c30f948c5a65a197a62219fd7175632dc2d41bf856650976643e"
   },
   "python": "3.14",
   "dependencies": [

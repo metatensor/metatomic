@@ -137,7 +137,7 @@ static const std::unordered_map<std::string, std::string> DEPRECATED_PROPERTIES 
 /// this for the quantities where the per-system value is the sum of the
 /// per-atom ones
 static const std::unordered_set<std::string> SUMMED_QUANTITIES = {
-    "energy", "energy_ensemble", "charge", "non_conservative_stress",
+    "energy", "energy_ensemble", "charge",
 };
 
 /// Replace a deprecated base quantity in `name` with its current name
