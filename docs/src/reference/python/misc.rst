@@ -13,6 +13,8 @@ Utilities
 
 .. autodata:: metatomic.utils.cmake_prefix_path
 
+.. autodata:: metatomic.utils.dftd3_plugin_path
+
 .. autofunction:: metatomic.unit_conversion_factor
 
 .. autofunction:: metatomic.stream_synchronize
