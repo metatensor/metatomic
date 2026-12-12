@@ -1,0 +1,123 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # Check all PR
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    name: collect Rust, C and C++ coverage
+    env:
+      LLVM_VERSION: 23
+      COVERAGE_DIR: ${{ github.workspace }}/target/llvm-cov-target
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: setup LLVM
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh "$LLVM_VERSION"
+
+      - name: setup rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+
+      - name: install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: install python dependencies
+        run: |
+          python -m pip install tox
+
+      # no sccache, cached objects break the coverage data
+      - name: run Rust, C and C++ tests
+        run: |
+          cargo llvm-cov --workspace --exclude metatomic-python --no-report --include-ffi
+        env:
+          CC: clang-${{ env.LLVM_VERSION }}
+          CXX: clang++-${{ env.LLVM_VERSION }}
+          PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+
+      # no CXX here, torch.compile fails with this clang
+      - name: run metatomic-core Python tests
+        run: |
+          tox -e core-tests
+        env:
+          PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+          METATOMIC_CORE_PYTHON_USE_EXTERNAL_LIB: "ON"
+          CMAKE_PREFIX_PATH: ${{ env.COVERAGE_DIR }}/tmp/cxx-tests/deps/usr
+          LLVM_PROFILE_FILE: ${{ env.COVERAGE_DIR }}/python-%p-%32m.profraw
+
+      - name: run metatomic-torch Python tests
+        run: |
+          tox -e torch-tests
+        env:
+          PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+          METATOMIC_CORE_PYTHON_USE_EXTERNAL_LIB: "ON"
+          CMAKE_PREFIX_PATH: ${{ env.COVERAGE_DIR }}/tmp/cxx-tests/deps/usr
+          LLVM_PROFILE_FILE: ${{ env.COVERAGE_DIR }}/python-%p-%32m.profraw
+          CC: clang-${{ env.LLVM_VERSION }}
+          CXX: clang++-${{ env.LLVM_VERSION }}
+          CXXFLAGS: -fprofile-instr-generate -fcoverage-mapping
+          LDFLAGS: -fprofile-instr-generate
+
+      - name: generate Rust coverage report
+        run: |
+          cargo llvm-cov report --codecov --include-ffi --output-path rust_codecov.json
+
+      # rust report misses the code built by cmake, this step adds it
+      - name: generate C and C++ coverage report
+        run: |
+          # each test run saved its counts in a .profraw file, combine them all
+          mapfile -t profraw < <(find "$COVERAGE_DIR" -maxdepth 1 -name '*.profraw')
+
+          "llvm-profdata-$LLVM_VERSION" merge "${profraw[@]}" -o cmake.profdata
+
+          # llvm-cov needs the compiled files to map the counts back to source lines
+          mapfile -t objects < <({
+            find "$COVERAGE_DIR/tmp/cxx-tests" "$COVERAGE_DIR/tmp/torch-tests" \
+              -type f -executable \
+              ! -path '*/deps/*' ! -path '*/build/*' ! -path '*/CMakeFiles/*'
+
+            find .tox/torch-tests -name 'libmetatomic_torch.so'
+          })
+
+          # do not report code from other projects, tests or generated files
+          ignored='(/rustc/|/usr/include|/tests/|/examples/|/build/|/llvm-cov-target/tmp/|\.tox/)'
+
+          # llvm-cov expects -object before every file except the first one
+          args=(
+            export
+            -format=lcov
+            -instr-profile cmake.profdata
+            -ignore-filename-regex "$ignored"
+            "${objects[0]}"
+          )
+          for object in "${objects[@]:1}"; do
+            args+=(-object "$object")
+          done
+
+          "llvm-cov-$LLVM_VERSION" "${args[@]}" > cmake_coverage.lcov
+
+      - name: upload to codecov.io
+        uses: codecov/codecov-action@v7
+        with:
+          disable_search: true
+          fail_ci_if_error: true
+          files: rust_codecov.json,cmake_coverage.lcov
+          token: ${{ secrets.CODECOV_TOKEN }}
