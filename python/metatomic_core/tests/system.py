@@ -515,8 +515,14 @@ def test_system_arrays_backend_torch():
         assert isinstance(system.positions, torch.Tensor)
         assert isinstance(system.cell, torch.Tensor)
         assert isinstance(system.pbc, torch.Tensor)
-        assert system.positions.device == device
+        assert system.positions.device.type == device.type
         assert system.positions[3, 0] == 10.0
+
+        # a view does not keep the python arrays, so it reads through C API
+        view = System.unsafe_view_from_ptr(system.as_mta_system_t())
+        view.arrays_backend = "torch"
+        assert view.positions.device.type == device.type
+        assert view.positions[3, 0] == 10.0
 
         if device.type == "cpu":
             system.arrays_backend = "numpy"

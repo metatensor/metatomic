@@ -355,6 +355,18 @@ def _guess_arrays_backend(array) -> str:
     return "dlpack"
 
 
+# system data is ready on the stream given to execute_model, readers must use it
+class _ReadyArray:
+    def __init__(self, array):
+        self._array = array
+
+    def __dlpack__(self, stream=None, **kwargs):
+        return self._array.__dlpack__(**kwargs)
+
+    def __dlpack_device__(self):
+        return self._array.__dlpack_device__()
+
+
 def _array_from_dlpack(tensor, backend):
     """Convert a borrowed DLPack tensor from the C API to the requested backend."""
     if backend is None:
@@ -370,11 +382,11 @@ def _array_from_dlpack(tensor, backend):
     if backend == "torch":
         import torch
 
-        return torch.from_dlpack(wrapped)
+        return torch.from_dlpack(_ReadyArray(wrapped))
     if backend == "jax":
         import jax.numpy as jnp
 
-        return jnp.from_dlpack(wrapped)
+        return jnp.from_dlpack(_ReadyArray(wrapped))
 
     raise ValueError(f"Unknown arrays backend: {backend}")
 
