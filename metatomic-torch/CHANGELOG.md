@@ -16,6 +16,10 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 ### Removed
 -->
 
+### Removed
+
+- Removed support for PyTorch version older than 2.7
+
 ## [Version 0.1.21](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.21) - 2026-12-10
 
 ### Fixed
