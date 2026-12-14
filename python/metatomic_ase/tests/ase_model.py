@@ -8,14 +8,6 @@ from metatomic import Quantity, System, execute_model, unit_conversion_factor
 from metatomic_ase import ASEModel
 
 
-ENERGY = Quantity(
-    name="energy",
-    unit="eV",
-    sample_kind="system",
-    gradients=["positions", "strain"],
-)
-
-
 def _system(atoms, length_unit="angstrom"):
     conversion = unit_conversion_factor("angstrom", length_unit)
 
@@ -79,10 +71,17 @@ def test_energy_forces_stress():
     second = _periodic_copper()
     second.rattle(stdev=0.05, seed=1)
 
+    request = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=["positions", "strain"],
+    )
+
     outputs = execute_model(
         model,
         [_system(first), _system(second)],
-        [ENERGY],
+        [request],
         check_consistency=True,
     )
 
@@ -160,8 +159,15 @@ def _strained_energy(atoms, strain):
 def test_strain_gradient():
     model = ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
 
+    request = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=["strain"],
+    )
+
     atoms = _periodic_copper()
-    outputs = execute_model(model, [_system(atoms)], [ENERGY], check_consistency=True)
+    outputs = execute_model(model, [_system(atoms)], [request], check_consistency=True)
     strain_gradient = outputs[0].block().gradient("strain").values[0, :, :, 0]
 
     # finite differences of the energy, with the system deformed as r -> r (1 + strain)
@@ -182,6 +188,13 @@ def test_strain_gradient():
 def test_no_systems():
     model = ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
 
+    energy = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=["positions", "strain"],
+    )
+
     atomic_energy = Quantity(
         name="energy",
         unit="eV",
@@ -192,7 +205,7 @@ def test_no_systems():
     outputs = execute_model(
         model,
         [],
-        [ENERGY, atomic_energy],
+        [energy, atomic_energy],
         check_consistency=True,
     )
 
@@ -265,16 +278,30 @@ def test_non_periodic():
         atoms.get_forces(),
     )
 
+    request = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=["strain"],
+    )
+
     message = (
         "ASEModel can only compute the strain gradient of systems periodic in all "
         "three directions"
     )
     with pytest.raises(ValueError, match=message):
-        execute_model(model, [_system(atoms)], [ENERGY])
+        execute_model(model, [_system(atoms)], [request])
 
 
 def test_selected_atoms():
     model = ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
+
+    request = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=[],
+    )
 
     selected_atoms = Labels(["system", "atom"], np.array([[0, 0]], dtype=np.int32))
 
@@ -283,6 +310,6 @@ def test_selected_atoms():
         execute_model(
             model,
             [_system(_periodic_copper())],
-            [ENERGY],
+            [request],
             selected_atoms=selected_atoms,
         )
