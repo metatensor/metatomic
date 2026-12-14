@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 
 #include <metatomic.h>
 #include <metatomic/errors.hpp>
@@ -17,10 +18,10 @@ namespace metatomic {
 class DLPackTensor final {
 public:
     /// Create an empty wrapper, not owning any tensor.
-    DLPackTensor(): DLPackTensor(nullptr) {}
+    DLPackTensor() noexcept: DLPackTensor(nullptr) {}
 
     /// Take ownership of an existing DLPack managed tensor.
-    explicit DLPackTensor(DLManagedTensorVersioned* tensor): tensor_(tensor) {
+    explicit DLPackTensor(DLManagedTensorVersioned* tensor) noexcept: tensor_(tensor) {
         (void)reserved_;
     }
 
@@ -77,6 +78,9 @@ private:
     /// ABI compatibility
     uint8_t reserved_[16] = {};
 };
+
+static_assert(std::is_nothrow_move_constructible_v<DLPackTensor>, "DLPackTensor must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<DLPackTensor>, "DLPackTensor must be nothrow move-assignable");
 
 namespace details {
     /// Take ownership of an `mta_string_t` returned by the C API, copy its

@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <metatensor.hpp>
@@ -48,7 +49,7 @@ inline void stream_synchronize(DLDevice device, std::optional<int64_t> stream) {
 /// convert the model to a `mta_model_t` with `BaseModel::to_mta_model`.
 class BaseModel {
 public:
-    virtual ~BaseModel() {
+    virtual ~BaseModel() noexcept {
         (void)reserved_;
     }
 
@@ -138,11 +139,11 @@ public:
     /// Wrap an existing `mta_model_t`, taking ownership of it.
     ///
     /// @param model model to wrap
-    explicit ExternalModel(mta_model_t model): model_(model) {
+    explicit ExternalModel(mta_model_t model) noexcept: model_(model) {
         (void)reserved_;
     }
 
-    ~ExternalModel() override {
+    ~ExternalModel() noexcept override {
         if (model_.unload != nullptr) {
             model_.unload(model_.data);
         }
@@ -330,6 +331,9 @@ private:
     uint8_t reserved_[16] = {};
 };
 
+static_assert(std::is_nothrow_move_constructible_v<ExternalModel>, "ExternalModel must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<ExternalModel>, "ExternalModel must be nothrow move-assignable");
+
 inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {
     // Short-circuit if the model is already an ExternalModel, to avoid
     // double wrapping. The `ExternalModel` keeps ownership of the
@@ -344,7 +348,7 @@ inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {
 
     m.data = &model;
 
-    m.capabilities = [](const void* model_data, mta_string_t* capabilities_json) -> mta_status_t {
+    m.capabilities = [](const void* model_data, mta_string_t* capabilities_json) noexcept -> mta_status_t {
         return details::catch_exceptions([](const void* model_data, mta_string_t* capabilities_json) {
             const auto* model = static_cast<const BaseModel*>(model_data);
             nlohmann::json json = model->capabilities();
@@ -352,7 +356,7 @@ inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {
         }, model_data, capabilities_json);
     };
 
-    m.metadata = [](const void* model_data, mta_string_t* metadata_json) -> mta_status_t {
+    m.metadata = [](const void* model_data, mta_string_t* metadata_json) noexcept -> mta_status_t {
         return details::catch_exceptions([](const void* model_data, mta_string_t* metadata_json) {
             const auto* model = static_cast<const BaseModel*>(model_data);
             nlohmann::json json = model->metadata();
@@ -360,7 +364,7 @@ inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {
         }, model_data, metadata_json);
     };
 
-    m.requested_pair_lists = [](const void* model_data, const char* requested_outputs_json, mta_string_t* pair_options_json) -> mta_status_t {
+    m.requested_pair_lists = [](const void* model_data, const char* requested_outputs_json, mta_string_t* pair_options_json) noexcept -> mta_status_t {
         return details::catch_exceptions([](const void* model_data, const char* requested_outputs_json, mta_string_t* pair_options_json) {
             const auto* model = static_cast<const BaseModel*>(model_data);
             nlohmann::json requested_outputs = nlohmann::json::parse(requested_outputs_json);
@@ -371,7 +375,7 @@ inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {
     };
 
 
-    m.requested_inputs = [](const void* model_data, const char* requested_outputs_json, mta_string_t* inputs_json) -> mta_status_t {
+    m.requested_inputs = [](const void* model_data, const char* requested_outputs_json, mta_string_t* inputs_json) noexcept -> mta_status_t {
         return details::catch_exceptions([](const void* model_data, const char* requested_outputs_json, mta_string_t* inputs_json) {
             const auto* model = static_cast<const BaseModel*>(model_data);
             nlohmann::json requested_outputs = nlohmann::json::parse(requested_outputs_json);
@@ -390,7 +394,7 @@ inline mta_model_t BaseModel::mta_model_view(BaseModel& model) {
         const char* requested_outputs_json,
         mts_tensormap_t** outputs,
         uintptr_t outputs_count
-    ) -> mta_status_t {
+    ) noexcept -> mta_status_t {
         return details::catch_exceptions([](
             void* model_data,
             const struct mta_system_t* const* systems,
@@ -456,7 +460,7 @@ inline mta_model_t BaseModel::to_mta_model(std::unique_ptr<BaseModel> model) {
 
     // mta_model_view returns a non-owning view of the model
     // Here we add an `unload` callback to take ownership
-    m.unload = [](void* model_data) -> mta_status_t {
+    m.unload = [](void* model_data) noexcept -> mta_status_t {
         return details::catch_exceptions([](void* model_data) {
             delete static_cast<BaseModel*>(model_data);
         }, model_data);

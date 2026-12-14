@@ -10,6 +10,7 @@
 #include <sstream>
 #include <map>
 #include <string>
+#include <type_traits>
 #include <optional>
 #include <algorithm>
 #include <utility>
@@ -333,6 +334,9 @@ public:
         return Builder{};
     }
 };
+
+static_assert(std::is_nothrow_move_constructible_v<PairListOptions>, "PairListOptions must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<PairListOptions>, "PairListOptions must be nothrow move-assignable");
 
 inline void to_json(nlohmann::json& j, const PairListOptions& p){
     j = nlohmann::json{
@@ -796,6 +800,15 @@ public:
     }
 };
 
+// On MSVC, moving a `std::map` allocates a new sentinel node and can throw
+#ifndef _MSC_VER
+static_assert(std::is_nothrow_move_constructible_v<ModelMetadata::References>, "ModelMetadata::References must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<ModelMetadata::References>, "ModelMetadata::References must be nothrow move-assignable");
+
+static_assert(std::is_nothrow_move_constructible_v<ModelMetadata>, "ModelMetadata must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<ModelMetadata>, "ModelMetadata must be nothrow move-assignable");
+#endif
+
 inline void to_json(nlohmann::json& j, const ModelMetadata::References& r) {
     j = nlohmann::json{
         {"model", r.model()},
@@ -1134,6 +1147,9 @@ public:
     }
 };
 
+static_assert(std::is_nothrow_move_constructible_v<Quantity>, "Quantity must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<Quantity>, "Quantity must be nothrow move-assignable");
+
 
 /// Capabilities of a model: which outputs it provides, which atoms it
 /// supports, etc.
@@ -1431,6 +1447,9 @@ public:
         return Builder{};
     }
 };
+
+static_assert(std::is_nothrow_move_constructible_v<ModelCapabilities>, "ModelCapabilities must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<ModelCapabilities>, "ModelCapabilities must be nothrow move-assignable");
 
 inline void to_json(nlohmann::json& j, const ModelCapabilities::DType& dtype) {
     switch (dtype) {
