@@ -27,10 +27,10 @@ static const unsigned char C6_NPY[] = {
 
 namespace {
 
-/// A C-ordered f32 array read from an embedded `.npy` file
+/// A C-ordered f64 array read from an embedded `.npy` file
 struct NpyArray {
     std::vector<size_t> shape;
-    std::vector<float> data;
+    std::vector<double> data;
 };
 
 NpyArray read_npy(const unsigned char* bytes, size_t size, const std::string& name) {
@@ -57,8 +57,8 @@ NpyArray read_npy(const unsigned char* bytes, size_t size, const std::string& na
     }
 
     auto header = std::string(reinterpret_cast<const char*>(bytes + header_start), header_length);
-    if (header.find("'descr': '<f4'") == std::string::npos || header.find("'fortran_order': False") == std::string::npos) {
-        throw error("expected a C-ordered little-endian f32 array, got " + header);
+    if (header.find("'descr': '<f8'") == std::string::npos || header.find("'fortran_order': False") == std::string::npos) {
+        throw error("expected a C-ordered little-endian f64 array, got " + header);
     }
 
     const auto shape_key = std::string("'shape': (");
@@ -94,18 +94,18 @@ NpyArray read_npy(const unsigned char* bytes, size_t size, const std::string& na
     }
 
     const auto* data = bytes + header_start + header_length;
-    if (size - header_start - header_length != 4 * count) {
+    if (size - header_start - header_length != 8 * count) {
         throw error("data size does not match the shape");
     }
 
     array.data.resize(count);
     for (size_t i = 0; i < count; i++) {
         // decode little-endian bytes independently of the host byte order
-        auto bits = static_cast<uint32_t>(data[4 * i])
-            | (static_cast<uint32_t>(data[4 * i + 1]) << 8)
-            | (static_cast<uint32_t>(data[4 * i + 2]) << 16)
-            | (static_cast<uint32_t>(data[4 * i + 3]) << 24);
-        std::memcpy(&array.data[i], &bits, sizeof(float));
+        auto bits = uint64_t{0};
+        for (size_t byte = 0; byte < 8; byte++) {
+            bits |= static_cast<uint64_t>(data[8 * i + byte]) << (8 * byte);
+        }
+        std::memcpy(&array.data[i], &bits, sizeof(double));
     }
 
     return array;
@@ -164,18 +164,17 @@ ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
     for (size_t e = 0; e < n_elements; e++) {
         auto z = static_cast<size_t>(atomic_numbers[e]);
         this->lookup[z] = static_cast<int32_t>(e);
-        this->rcov.push_back(static_cast<double>(tables.rcov.data[z]));
-        this->r4r2.push_back(static_cast<double>(tables.r4r2.data[z]));
+        this->rcov.push_back(tables.rcov.data[z]);
+        this->r4r2.push_back(tables.r4r2.data[z]);
         for (size_t slot = 0; slot < m; slot++) {
-            this->cn_ref[e * MP + slot] = static_cast<double>(tables.cn_ref.data[z * m + slot]);
+            this->cn_ref[e * MP + slot] = tables.cn_ref.data[z * m + slot];
         }
 
         for (size_t f = 0; f < n_elements; f++) {
             auto z2 = static_cast<size_t>(atomic_numbers[f]);
             for (size_t a = 0; a < m; a++) {
                 for (size_t b = 0; b < m; b++) {
-                    auto value = tables.c6.data[((z * n_z + z2) * m + a) * m + b];
-                    this->c6[((e * n_elements + f) * MP + a) * MP + b] = static_cast<double>(value);
+                    this->c6[((e * n_elements + f) * MP + a) * MP + b] = tables.c6.data[((z * n_z + z2) * m + a) * m + b];
                 }
             }
         }
@@ -183,6 +182,5 @@ ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
 }
 
 std::vector<double> dftd3::covalent_radii() {
-    const auto& rcov = embedded_tables().rcov;
-    return std::vector<double>(rcov.data.begin(), rcov.data.end());
+    return embedded_tables().rcov.data;
 }
