@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 from metatensor import Labels
 
-from metatomic import ASEModel, Quantity, System, execute_model, unit_conversion_factor
+from metatomic import Quantity, System, execute_model, unit_conversion_factor
+from metatomic_ase import ASEModel
 
 
 ENERGY = Quantity(

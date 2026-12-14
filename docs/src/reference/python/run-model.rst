@@ -14,11 +14,6 @@ All models, Python or not, should be executed with :py:func:`execute_model`
 which takes care of unit conversions and can check the inputs and outputs of the
 model for consistency.
 
-Existing calculators from the `Atomic Simulation Environment`_ (ASE) can be used
-as metatomic models with :py:class:`ASEModel`.
-
-.. _Atomic Simulation Environment: https://docs.ase-lib.org/
-
 
 .. autofunction:: load_plugin
 
@@ -27,5 +22,3 @@ as metatomic models with :py:class:`ASEModel`.
 .. autofunction:: execute_model
 
 .. autoclass:: ExternalModel
-
-.. autoclass:: ASEModel

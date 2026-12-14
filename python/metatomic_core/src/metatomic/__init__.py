@@ -36,11 +36,4 @@ def __getattr__(name):
         TorchModel.__module__ = __name__
         return TorchModel
 
-    # ASEModel is only available when ase is installed
-    if name == "ASEModel":
-        from ._model._ase import ASEModel
-
-        ASEModel.__module__ = __name__
-        return ASEModel
-
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -5,11 +5,7 @@ import numpy as np
 from ase.calculators.calculator import BaseCalculator
 from metatensor import Labels, TensorBlock, TensorMap
 
-from .._capabilities import ModelCapabilities
-from .._metadata import ModelMetadata
-from .._quantity import Quantity
-from .._system import System
-from ._numpy import NumpyModel
+from metatomic import ModelCapabilities, ModelMetadata, NumpyModel, Quantity, System
 
 
 class ASEModel(NumpyModel):
@@ -29,9 +25,9 @@ class ASEModel(NumpyModel):
 
         import ase.calculators.emt
 
-        import metatomic
+        import metatomic_ase
 
-        model = metatomic.ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
+        model = metatomic_ase.ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
     """
 
     def __init__(
