@@ -20,8 +20,6 @@ CUTOFF = 3.4
 SIGMA = 1.5
 EPSILON = 23.0
 
-PAIRS_OPTIONS = PairListOptions(cutoff=CUTOFF, full_list=False, strict=True)
-
 
 def compute_pairs(positions, cell, pbc):
     """Brute-force half pair list"""
@@ -153,15 +151,17 @@ def test_requested_pair_lists(systems):
     model = lj_model()
 
     outputs = model.capabilities().outputs
-    assert model.requested_pair_lists(outputs) == [PAIRS_OPTIONS]
+
+    pairs_options = PairListOptions(cutoff=CUTOFF, full_list=False, strict=True)
+    assert model.requested_pair_lists(outputs) == [pairs_options]
     assert model.requested_inputs(outputs) == []
 
     for name in ["energy", "energy_ensemble/doubled"]:
         output = Quantity(name=name, unit="", sample_kind="system")
-        assert model.requested_pair_lists([output]) == [PAIRS_OPTIONS]
+        assert model.requested_pair_lists([output]) == [pairs_options]
 
     output = Quantity(name="non_conservative_force", unit="", sample_kind="atom")
-    assert model.requested_pair_lists([output]) == [PAIRS_OPTIONS]
+    assert model.requested_pair_lists([output]) == [pairs_options]
 
     # these outputs do not need pairs
     outputs = [
