@@ -78,7 +78,7 @@ namespace details {
         const char* options_json,
         mta_model_t* model,
         load_model_t load_model_fn
-    ) {
+    ) noexcept {
         std::unique_ptr<BaseModel> cpp_model;
         auto status = metatomic::details::catch_exceptions([&]() {
             auto options_obj = nlohmann::json::parse(options_json);
@@ -144,7 +144,7 @@ namespace details {
             /*name*/ plugin_name,                                                   \
             /*load_model*/ [](                                                      \
                 const char* load_from, const char* options_json, mta_model_t* model \
-            ) {                                                                     \
+            ) noexcept {                                                            \
                 return metatomic::details::cxx_plugin_load_model(                   \
                     load_from, options_json, model, load_model_fn                   \
                 );                                                                  \

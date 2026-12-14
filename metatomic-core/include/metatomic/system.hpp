@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include <metatomic.h>
@@ -65,7 +66,7 @@ public:
         details::check_pointer(system_);
     }
 
-    ~System() {
+    ~System() noexcept {
         if (!is_view_) {
             // `mta_system_free` is a no-op on a null pointer
             mta_system_free(system_);
@@ -343,5 +344,8 @@ private:
     /// ABI compatibility
     uint8_t reserved_[15] = {};
 };
+
+static_assert(std::is_nothrow_move_constructible_v<System>, "System must be nothrow move-constructible");
+static_assert(std::is_nothrow_move_assignable_v<System>, "System must be nothrow move-assignable");
 
 } // namespace metatomic
