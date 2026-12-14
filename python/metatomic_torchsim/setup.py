@@ -111,7 +111,7 @@ if __name__ == "__main__":
 
     install_requires = [
         "torch-sim-atomistic >=0.5",
-        "vesin >=0.6.0,<0.7",
+        "vesin >=0.7.0,<0.8",
     ]
 
     # when packaging a sdist for release, we should never use local dependencies
