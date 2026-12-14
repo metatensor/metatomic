@@ -370,19 +370,27 @@
       "warp-lang==1.17.0",
       "wigners==0.4.1"
     ],
-    "python": "3.13.15",
-    "sha256": "4045d466112e3a6750d2b430fa3409502286df1aadd75a5d2e10cac96798b306",
-    "size": 110815710,
+    "python": "3.13.3",
+    "sha256": "56e6080a0d89772c1c09725181d1775a2d8491811d41e0414215c5544b53d19b",
+    "size": 110821400,
     "spec": {
       "dependencies": [
         "upet"
       ],
       "source": [
+        "import glob",
+        "import metatomic.torch as mta",
         "import upet",
-        "upet.save_upet(model='pet-mad', size='s', version='1.5.0')"
+        "upet.save_upet(model='pet-mad', size='s', version='1.5.0')",
+        "# PET declares all its outputs per atom, but non_conservative_stress is per system",
+        "(path,) = glob.glob('*.pt')",
+        "model = mta.load_atomistic_model(path)",
+        "capabilities = model.capabilities()",
+        "capabilities.outputs['non_conservative_stress'].sample_kind = 'system'",
+        "mta.AtomisticModel(model, model.metadata(), capabilities).save(path)"
       ]
     },
-    "url": "https://huggingface.co/metatensor/metatomic-regtests/resolve/1943b1b663489a71d0a45488e71d1815f0bc744a/pet-mad-s-v1.5.0.pt"
+    "url": "https://huggingface.co/metatensor/metatomic-regtests/resolve/2a8290fcc7b457b641d4de2082434f1246615e3e/pet-mad-s-v1.5.0.pt"
   },
   "shiftml4": {
     "dependencies": [
