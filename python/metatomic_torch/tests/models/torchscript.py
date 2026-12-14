@@ -602,6 +602,44 @@ def test_set_options_errors():
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_plugin_systems_on_device(tmp_path, system, device):
+    """
+    With the systems on `device`, the plugin computes the gradients with autograd
+    on this device, and creates the gradients labels on the same device.
+    """
+    metatomic.load_plugin(torchscript_plugin_path)
+
+    path = tmp_path / "model.pt"
+    PairModel().save(path)
+    model = metatomic.load_model(path, plugin_name="torchscript")
+
+    energy_request = metatomic.Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=["positions", "strain"],
+    )
+    (expected,) = execute_model(model, [system], [energy_request])
+    expected_block = expected.block()
+
+    system.arrays_backend = "torch"
+    system = system.to(device=device)
+    (energy,) = execute_model(model, [system], [energy_request], check_consistency=True)
+
+    block = energy.block()
+    assert block.values.device.type == device
+    np.testing.assert_allclose(block.values.cpu(), expected_block.values, rtol=1e-6)
+    for parameter in ["positions", "strain"]:
+        gradient = block.gradient(parameter)
+        assert gradient.values.device.type == device
+        np.testing.assert_allclose(
+            gradient.values.cpu(),
+            expected_block.gradient(parameter).values,
+            rtol=1e-6,
+        )
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_plugin_device(tmp_path, system, device):
     metatomic.load_plugin(torchscript_plugin_path)
 
