@@ -479,6 +479,9 @@ std::vector<metatensor::TensorMap> LegacyModel::execute_inner(
 
 /// Check if `path` is a file exported by `AtomisticModel` with metatomic-torch
 /// v0.1, from its `metatomic-version` record.
+///
+/// This should be kept in sync with the code for automatically loading plugins
+/// in `metatomic-core/src/plugin/autoload.rs`
 static bool is_legacy_model(const std::string& path) {
     try {
         auto reader = caffe2::serialize::PyTorchStreamReader(path);

@@ -22,6 +22,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <cctype>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -263,7 +264,7 @@ public:
 
 /// Marker exception, thrown when a Python function failed and a Python
 /// exception is set. This must only be thrown and caught with the GIL held.
-struct PythonError {};
+struct PythonError: std::exception {};
 } // namespace
 
 /// Data deleter for `mta_set_last_error`, releasing a Python exception
@@ -362,7 +363,7 @@ public:
     /// Take ownership of `object`, throwing `PythonError` if it is NULL
     static PyRef check(PyObject* object) {
         if (object == nullptr) {
-            throw PythonError{};
+            throw PythonError();
         }
         return PyRef(object);
     }
@@ -741,12 +742,12 @@ static void load_python_model(const char* path, const char* options_json, mta_mo
 
     auto is_base = PY.PyObject_IsInstance(py_model, base_model.get());
     if (is_base < 0) {
-        throw PythonError{};
+        throw PythonError();
     }
 
     auto is_external = PY.PyObject_IsInstance(py_model, external_model.get());
     if (is_external < 0) {
-        throw PythonError{};
+        throw PythonError();
     }
 
     if ((is_base == 0) || (is_external != 0)) {
@@ -799,8 +800,17 @@ static mta_status_t load_model(const char* load_from, const char* options_json, 
             return MTA_INVALID_PARAMETER_ERROR;
         }
 
+        // case-insensitive check for a `.py` extension.
         auto length = std::strlen(load_from);
-        if (length < 3 || std::strcmp(load_from + length - 3, ".py") != 0) {
+        auto is_python_script = false;
+        if (length >= 3) {
+            const auto* extension = load_from + length - 3;
+            is_python_script = extension[0] == '.' &&
+                std::tolower(static_cast<unsigned char>(extension[1])) == 'p' &&
+                std::tolower(static_cast<unsigned char>(extension[2])) == 'y';
+        }
+
+        if (!is_python_script) {
             // not a Python script, let other plugins try to load this model
             return MTA_UNSUPPORTED_MODEL_ERROR;
         }

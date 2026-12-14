@@ -69,3 +69,28 @@ Path to the metatomic plugin loading models exported with
 :py:func:`metatomic.load_plugin`, then load the exported model with
 :py:func:`metatomic.load_model`.
 """
+
+
+def dll_directories():
+    """
+    Get the directories containing the shared libraries the plugins above depend on.
+    This is used on Windows (where there is no RPATH) to automatically load the plugins
+    outside of Python.
+    """
+    if sys.platform != "win32":
+        return []
+
+    import metatensor._c_lib
+    import metatensor_torch._c_lib
+
+    import metatomic._c_lib
+
+    from . import _c_lib
+
+    return [
+        os.path.join(os.path.dirname(torch.__file__), "lib"),
+        os.path.dirname(metatensor._c_lib._lib_path()),
+        os.path.dirname(metatensor_torch._c_lib._lib_path()),
+        os.path.dirname(metatomic._c_lib._lib_path()),
+        os.path.dirname(_c_lib._lib_path()),
+    ]
