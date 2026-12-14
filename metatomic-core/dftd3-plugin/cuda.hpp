@@ -4,7 +4,15 @@
 #include <cstdint>
 #include <memory>
 
+/// `cudaStream_t` is a pointer to this type, declared here to not include the
+/// CUDA headers
+struct CUstream_st;
+
 namespace dftd3 {
+
+/// DFT-D3 contribution of one system on a CUDA device, defined in `cuda.cpp`
+template <typename T>
+struct DeviceSystemD3;
 
 /// Memory on a CUDA device, holding a copy of some host data. The memory is
 /// freed with this array.

@@ -14,14 +14,13 @@ constexpr size_t MP = 8;
 /// elements. The tables are embedded in the plugin from the npz shipped with
 /// `metatomic_torch.DFTD3` (created by `scripts/create-dftd3-params-npz.py`).
 struct ElementTables {
-    /// Reduce the embedded tables to the elements in `atomic_numbers`
-    explicit ElementTables(std::vector<int32_t> atomic_numbers);
+    /// Reduce the embedded tables to the elements in `atomic_numbers`, which
+    /// must be sorted and without duplicates (this throws otherwise)
+    explicit ElementTables(const std::vector<int32_t>& atomic_numbers);
 
     /// atomic number -> element index, -1 for elements not in this set
     std::vector<int32_t> lookup;
     size_t n_elements;
-    /// covalent radii, `(n_elements,)`
-    std::vector<double> rcov;
     /// sqrt(<r^4> / <r^2>) values, `(n_elements,)`
     std::vector<double> r4r2;
     /// reference coordination numbers, `(n_elements, MP)`, -1 for absent
@@ -33,7 +32,7 @@ struct ElementTables {
 };
 
 /// Covalent radii of all elements, indexed by atomic number (index 0 is
-/// unused)
-std::vector<double> covalent_radii();
+/// unused). The coordination numbers use them on CPU and CUDA devices.
+const std::vector<double>& covalent_radii();
 
 } // namespace dftd3

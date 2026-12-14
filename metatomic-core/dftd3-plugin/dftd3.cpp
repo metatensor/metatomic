@@ -245,7 +245,7 @@ DFTD3::DFTD3(Dftd3Options options, metatomic::ExternalModel inner):
         .build())
 {
     // check that DFT-D3 has parameters for all the atomic types of the model
-    dftd3::ElementTables(capabilities_.atomic_types());
+    this->element_tables(capabilities_.atomic_types());
 
     auto has_energy = std::any_of(
         capabilities_.outputs().begin(),
@@ -321,7 +321,10 @@ std::vector<metatomic::PairListOptions> DFTD3::requested_pair_lists(
     return lists;
 }
 
-std::shared_ptr<const dftd3::ElementTables> DFTD3::element_tables(const std::vector<int32_t>& atomic_numbers) {
+std::shared_ptr<const dftd3::ElementTables> DFTD3::element_tables(std::vector<int32_t> atomic_numbers) {
+    std::sort(atomic_numbers.begin(), atomic_numbers.end());
+    atomic_numbers.erase(std::unique(atomic_numbers.begin(), atomic_numbers.end()), atomic_numbers.end());
+
     auto guard = std::lock_guard<std::mutex>(element_tables_mutex_);
     auto it = element_tables_.find(atomic_numbers);
     if (it != element_tables_.end()) {
@@ -401,21 +404,12 @@ void DFTD3::add_dftd3(
     auto results = std::vector<dftd3::SystemD3>();
     results.reserve(systems.size());
     for (const auto& system: systems) {
-        auto types = cpu_array<int32_t>(system.types(), "types");
-        auto n_atoms = types.shape()[0];
-
-        auto atomic_numbers = std::vector<int32_t>(n_atoms);
-        for (size_t i = 0; i < n_atoms; i++) {
-            atomic_numbers[i] = types(i);
+        auto types_array = cpu_array<int32_t>(system.types(), "types");
+        auto types = std::vector<int32_t>(types_array.shape()[0]);
+        for (size_t i = 0; i < types.size(); i++) {
+            types[i] = types_array(i);
         }
-        std::sort(atomic_numbers.begin(), atomic_numbers.end());
-        atomic_numbers.erase(std::unique(atomic_numbers.begin(), atomic_numbers.end()), atomic_numbers.end());
-        auto tables = this->element_tables(atomic_numbers);
-
-        auto element = std::vector<size_t>(n_atoms);
-        for (size_t i = 0; i < n_atoms; i++) {
-            element[i] = static_cast<size_t>(tables->lookup[static_cast<size_t>(types(i))]);
-        }
+        auto tables = this->element_tables(types);
 
         auto volume = 0.0;
         if (options_.tail) {
@@ -453,7 +447,7 @@ void DFTD3::add_dftd3(
             }
         }
 
-        results.emplace_back(dftd3::compute_cpu(*tables, options_, element, pairs, volume));
+        results.emplace_back(dftd3::compute_cpu(*tables, options_, types, pairs, volume));
     }
 
     auto block = energy.block_by_id(0);

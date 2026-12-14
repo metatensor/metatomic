@@ -131,7 +131,7 @@ const EmbeddedTables& embedded_tables() {
 
 } // namespace
 
-ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
+ElementTables::ElementTables(const std::vector<int32_t>& atomic_numbers) {
     const auto& tables = embedded_tables();
     if (tables.cn_ref.shape.size() != 2) {
         throw metatomic::Error("invalid embedded DFT-D3 tables: cn_ref must be a 2D array");
@@ -144,13 +144,18 @@ ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
         throw metatomic::Error("invalid embedded DFT-D3 tables: inconsistent shapes");
     }
 
-    std::sort(atomic_numbers.begin(), atomic_numbers.end());
-    atomic_numbers.erase(std::unique(atomic_numbers.begin(), atomic_numbers.end()), atomic_numbers.end());
-    for (auto z: atomic_numbers) {
+    for (size_t i = 0; i < atomic_numbers.size(); i++) {
+        auto z = atomic_numbers[i];
         if (z < 1 || static_cast<size_t>(z) >= n_z) {
             throw metatomic::Error(
                 "DFT-D3 needs atomic numbers as atomic types, and has parameters for 1 to "
                 + std::to_string(n_z - 1) + ", got " + std::to_string(z)
+            );
+        }
+        // `z <= previous` catches both unsorted and duplicated atomic numbers
+        if (i > 0 && z <= atomic_numbers[i - 1]) {
+            throw metatomic::Error(
+                "internal error: the atomic numbers given to ElementTables must be sorted and unique"
             );
         }
     }
@@ -164,7 +169,6 @@ ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
     for (size_t e = 0; e < n_elements; e++) {
         auto z = static_cast<size_t>(atomic_numbers[e]);
         this->lookup[z] = static_cast<int32_t>(e);
-        this->rcov.push_back(tables.rcov.data[z]);
         this->r4r2.push_back(tables.r4r2.data[z]);
         for (size_t slot = 0; slot < m; slot++) {
             this->cn_ref[e * MP + slot] = tables.cn_ref.data[z * m + slot];
@@ -181,6 +185,6 @@ ElementTables::ElementTables(std::vector<int32_t> atomic_numbers) {
     }
 }
 
-std::vector<double> dftd3::covalent_radii() {
+const std::vector<double>& dftd3::covalent_radii() {
     return embedded_tables().rcov.data;
 }

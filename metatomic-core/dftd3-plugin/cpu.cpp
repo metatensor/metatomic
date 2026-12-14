@@ -58,19 +58,25 @@ void add_strain(std::array<double, 6>& strain, double s, const std::array<double
 SystemD3 dftd3::compute_cpu(
     const ElementTables& tables,
     const Dftd3Options& options,
-    const std::vector<size_t>& element,
+    const std::vector<int32_t>& types,
     const std::vector<Pair>& pairs,
     double volume
 ) {
-    auto n_atoms = element.size();
+    auto n_atoms = types.size();
     auto n_elements = tables.n_elements;
+    const auto& rcov = covalent_radii();
+
+    auto element = std::vector<size_t>(n_atoms);
+    for (size_t i = 0; i < n_atoms; i++) {
+        element[i] = static_cast<size_t>(tables.lookup[static_cast<size_t>(types[i])]);
+    }
 
     auto cn = std::vector<double>(n_atoms, 0.0);
     for (const auto& pair: pairs) {
         if (pair.distance <= options.cn_cutoff) {
             auto i = static_cast<size_t>(pair.first);
             auto j = static_cast<size_t>(pair.second);
-            cn[i] += count_term(pair.distance, tables.rcov[element[i]] + tables.rcov[element[j]]).first;
+            cn[i] += count_term(pair.distance, rcov[static_cast<size_t>(types[i])] + rcov[static_cast<size_t>(types[j])]).first;
         }
     }
 
@@ -210,7 +216,7 @@ SystemD3 dftd3::compute_cpu(
         }
         auto i = static_cast<size_t>(pair.first);
         auto j = static_cast<size_t>(pair.second);
-        auto dterm = count_term(pair.distance, tables.rcov[element[i]] + tables.rcov[element[j]]).second;
+        auto dterm = count_term(pair.distance, rcov[static_cast<size_t>(types[i])] + rcov[static_cast<size_t>(types[j])]).second;
         auto s = -(grad_cn[i] + grad_cn[j]) * dterm / pair.distance;
         for (size_t c = 0; c < 3; c++) {
             result.gradient[3 * i + c] += s * pair.vector[c];

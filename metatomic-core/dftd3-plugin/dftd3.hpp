@@ -82,8 +82,9 @@ public:
     ) override;
 
 private:
-    /// The tables for the atomic numbers present in a system
-    std::shared_ptr<const dftd3::ElementTables> element_tables(const std::vector<int32_t>& atomic_numbers);
+    /// The tables for the atomic numbers present in a system, in any order and
+    /// with duplicates
+    std::shared_ptr<const dftd3::ElementTables> element_tables(std::vector<int32_t> atomic_numbers);
 
     /// Add the DFT-D3 energy and requested gradients to `energy` on CPU,
     /// converting energies from Hartree with `energy_factor`
@@ -114,6 +115,23 @@ private:
         const metatomic::Quantity& request,
         double energy_factor,
         std::optional<int64_t> stream
+    );
+
+    /// Compute DFT-D3 for one system on `device`, with the kernels running on
+    /// `stream` (a `cudaStream_t`). `types`, `samples` and `vectors` are the
+    /// device arrays of the system and its pair list (vectors in the model's
+    /// length unit), `volume` is the cell volume in Bohr^3 (only used with the
+    /// tail). This is implemented in `cuda.cpp`.
+    template <typename In, typename T>
+    dftd3::DeviceSystemD3<T> compute_system_cuda(
+        int32_t device,
+        CUstream_st* stream,
+        int n_atoms,
+        const int* types,
+        const int* samples,
+        const In* vectors,
+        long long n_pairs,
+        double volume
     );
 
     /// The covalent radii by atomic number on a CUDA device, in the floating

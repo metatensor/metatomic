@@ -260,27 +260,6 @@ private:
     DLManagedTensorVersioned* tensor_;
 };
 
-/// DFT-D3 contribution of one system, on the device
-template <typename T>
-struct DeviceSystemD3 {
-    /// dE/dr in Hartree/Bohr, `(n_atoms, 3)`
-    DeviceBuffer<T> gradient;
-    /// energy, then dE/d(strain) as (xx, yy, zz, xy, xz, yz), in Hartree
-    DeviceBuffer<double> totals;
-};
-
-/// Everything the computation of one system needs, besides the system itself
-template <typename T>
-struct DeviceContext {
-    int32_t device;
-    cudaStream_t stream;
-    const Dftd3Options& options;
-    /// covalent radii by atomic number
-    const T* rcov_z;
-    /// conversion factor from the model's length unit to Bohr
-    double length_to_bohr;
-};
-
 /// Rows of an unsorted pair list, by counting sort: (rowptr, perm)
 std::pair<DeviceBuffer<int>, DeviceBuffer<int>> sorted_rows(
     int32_t device,
@@ -306,146 +285,6 @@ std::pair<DeviceBuffer<int>, DeviceBuffer<int>> sorted_rows(
     );
 
     return {std::move(rowptr), std::move(perm)};
-}
-
-/// Compute DFT-D3 for one system. `types`, `samples` and `vectors` are the
-/// device arrays of the system and its pair list (vectors in the model's
-/// length unit), `volume` is the cell volume in Bohr^3 (only used with the
-/// tail). `device_tables` gives the tables for the atomic numbers present in
-/// the system.
-template <typename In, typename T, typename GetTables>
-DeviceSystemD3<T> compute_system(
-    const DeviceContext<T>& context,
-    GetTables&& device_tables,
-    int n_atoms,
-    const int* types,
-    const int* samples,
-    const In* vectors,
-    i64 n_pairs,
-    double volume
-) {
-    auto device = context.device;
-    auto stream = context.stream;
-    const auto& options = context.options;
-    auto n = static_cast<size_t>(n_atoms);
-
-    auto scale = static_cast<T>(context.length_to_bohr);
-    auto cn_cutoff = static_cast<T>(options.cn_cutoff);
-    auto cutoff = static_cast<T>(options.cutoff);
-
-    // rows by binary search, for a list sorted by first atom (`d3_cn` checks
-    // that it is)
-    auto rowptr = DeviceBuffer<int>(n + 1, stream);
-    kernel<decltype(d3_rows_search)>(device, "d3_rows_search")->launch(
-        per_item(n + 1, stream), samples, n_pairs, n_atoms, rowptr.data()
-    );
-
-    // flags[0]: the list is not sorted by first atom, flags[1 + Z]: atomic
-    // number Z is present
-    auto flags = DeviceBuffer<int>(2 + DFTD3_MAX_Z, stream);
-    kernel<decltype(d3_present)>(device, "d3_present")->launch(
-        per_item(n, stream), types, n_atoms, flags.data()
-    );
-
-    // CN and the compact rows, read once from the engine's list. `entries` is
-    // not initialized: d3_cn writes every entry the other kernels read
-    auto cn = DeviceBuffer<T>(n, stream);
-    auto entries = DeviceBuffer<D3Entry<T>>(static_cast<size_t>(n_pairs), stream, false);
-    auto counts = DeviceBuffer<int>(2 * n, stream);
-    auto* cn_kernel = kernel<decltype(d3_cn<In, T>)>(device, template_name<In, T>("d3_cn"));
-    cn_kernel->launch(
-        per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(nullptr),
-        samples, vectors, n_atoms, types, context.rcov_z, scale, cn_cutoff, cutoff,
-        cn.data(), entries.data(), counts.data(), flags.data()
-    );
-
-    auto host_flags = std::vector<int>(2 + DFTD3_MAX_Z);
-    GPULITE_CUDART_CALL(cudaMemcpyAsync(
-        host_flags.data(), flags.data(), sizeof(int) * host_flags.size(), cudaMemcpyDeviceToHost, stream
-    ));
-    GPULITE_CUDART_CALL(cudaStreamSynchronize(stream));
-
-    if (host_flags[0] != 0) {
-        auto sorted = sorted_rows(device, stream, samples, n_pairs, n_atoms);
-        rowptr = std::move(sorted.first);
-        auto ignored = DeviceBuffer<int>(1, stream);
-        cn_kernel->launch(
-            per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(sorted.second.data()),
-            samples, vectors, n_atoms, types, context.rcov_z, scale, cn_cutoff, cutoff,
-            cn.data(), entries.data(), counts.data(), ignored.data()
-        );
-    }
-
-    auto present = std::vector<int32_t>();
-    for (int32_t z = 1; z <= DFTD3_MAX_Z; z++) {
-        if (host_flags[static_cast<size_t>(1 + z)] != 0) {
-            present.push_back(z);
-        }
-    }
-    auto tables = device_tables(present);
-    auto n_elements = static_cast<int>(tables->n_elements);
-    auto lookup = static_cast<const int*>(tables->lookup->data());
-    auto r4r2 = static_cast<const T*>(tables->r4r2->data());
-    auto cn_ref = static_cast<const T*>(tables->cn_ref->data());
-    auto c6 = static_cast<const T*>(tables->c6->data());
-
-    auto element = DeviceBuffer<int>(n, stream);
-    kernel<decltype(d3_elements)>(device, "d3_elements")->launch(
-        per_item(n, stream), types, n_atoms, lookup, element.data()
-    );
-
-    auto mp = static_cast<size_t>(DFTD3_MP);
-    auto w = DeviceBuffer<T>(n * mp, stream);
-    auto dw = DeviceBuffer<T>(n * mp, stream);
-    auto a = DeviceBuffer<T>(n * tables->n_elements * mp, stream);
-    kernel<decltype(d3_prep<T>)>(device, template_name<T>("d3_prep"))->launch(
-        per_item(n, stream), static_cast<const T*>(cn.data()), static_cast<const int*>(element.data()),
-        cn_ref, c6, n_atoms, n_elements, w.data(), dw.data(), a.data()
-    );
-
-    auto tail_dw = DeviceBuffer<T>(tables->n_elements * mp, stream);
-    auto tail_energy = DeviceBuffer<T>(1, stream);
-    if (options.tail) {
-        // a single block of 1024 threads, with n_elements * MP <= 103 * 8
-        // columns
-        auto pi = std::acos(-1.0);
-        auto k6 = static_cast<T>(2.0 * pi / (3.0 * volume * std::pow(options.cutoff, 3)) * options.s6);
-        auto k8 = static_cast<T>(2.0 * pi / (5.0 * volume * std::pow(options.cutoff, 5)) * options.s8);
-        kernel<decltype(d3_tail<T>)>(device, template_name<T>("d3_tail"))->launch(
-            single_block(1024, stream), static_cast<const T*>(w.data()), static_cast<const int*>(element.data()),
-            c6, r4r2, n_atoms, n_elements, k6, k8, tail_dw.data(), tail_energy.data()
-        );
-    }
-
-    auto energy = DeviceBuffer<T>(n, stream);
-    auto gradient = DeviceBuffer<T>(3 * n, stream);
-    auto strain = DeviceBuffer<T>(6 * n, stream);
-    auto grad_cn = DeviceBuffer<T>(n, stream);
-
-    // the pass with the larger cutoff reads both segments of the compact rows
-    auto pair_whole = options.cutoff >= options.cn_cutoff;
-    auto cn_whole = options.cn_cutoff >= options.cutoff;
-    kernel<decltype(d3_pair_terms<T>)>(device, template_name<T>("d3_pair_terms"))->launch(
-        per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(counts.data()),
-        static_cast<const D3Entry<T>*>(entries.data()), pair_whole, n_atoms,
-        static_cast<const int*>(element.data()), static_cast<const T*>(w.data()), static_cast<const T*>(dw.data()),
-        static_cast<const T*>(a.data()), static_cast<const T*>(tail_dw.data()), r4r2, n_elements,
-        static_cast<T>(options.a1), static_cast<T>(options.a2), static_cast<T>(options.s6), static_cast<T>(options.s8),
-        energy.data(), gradient.data(), strain.data(), grad_cn.data()
-    );
-    kernel<decltype(d3_cn_backward<T>)>(device, template_name<T>("d3_cn_backward"))->launch(
-        per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(counts.data()),
-        static_cast<const D3Entry<T>*>(entries.data()), cn_whole, n_atoms, types, context.rcov_z,
-        static_cast<const T*>(grad_cn.data()), gradient.data(), strain.data()
-    );
-
-    auto totals = DeviceBuffer<double>(7, stream);
-    kernel<decltype(d3_totals<T>)>(device, template_name<T>("d3_totals"))->launch(
-        single_block(256, stream), static_cast<const T*>(energy.data()), static_cast<const T*>(strain.data()),
-        n_atoms, static_cast<const T*>(tail_energy.data()), totals.data()
-    );
-
-    return {std::move(gradient), std::move(totals)};
 }
 
 /// Copy `count` values from the device to the host, synchronizing `stream`
@@ -502,7 +341,7 @@ std::shared_ptr<const DeviceArray> DFTD3::device_radii(int32_t device) {
         return it->second;
     }
 
-    auto radii = dftd3::covalent_radii();
+    const auto& radii = dftd3::covalent_radii();
     auto array = std::shared_ptr<const DeviceArray>(
         options_.fp64 ? to_device(device, radii) : to_device(device, convert<float>(radii))
     );
@@ -540,6 +379,150 @@ std::shared_ptr<const DeviceTables> DFTD3::device_tables(int32_t device, const s
 //============================================================================//
 //                          DFT-D3 on CUDA devices                            //
 //============================================================================//
+
+/// DFT-D3 contribution of one system, on the device
+template <typename T>
+struct dftd3::DeviceSystemD3 {
+    /// dE/dr in Hartree/Bohr, `(n_atoms, 3)`
+    DeviceBuffer<T> gradient;
+    /// energy, then dE/d(strain) as (xx, yy, zz, xy, xz, yz), in Hartree
+    DeviceBuffer<double> totals;
+};
+
+template <typename In, typename T>
+DeviceSystemD3<T> DFTD3::compute_system_cuda(
+    int32_t device,
+    cudaStream_t stream,
+    int n_atoms,
+    const int* types,
+    const int* samples,
+    const In* vectors,
+    i64 n_pairs,
+    double volume
+) {
+    auto radii = this->device_radii(device);
+    auto rcov_z = static_cast<const T*>(radii->data());
+    auto n = static_cast<size_t>(n_atoms);
+
+    auto scale = static_cast<T>(length_to_bohr_);
+    auto cn_cutoff = static_cast<T>(options_.cn_cutoff);
+    auto cutoff = static_cast<T>(options_.cutoff);
+
+    // rows by binary search, for a list sorted by first atom (`d3_cn` checks
+    // that it is)
+    auto rowptr = DeviceBuffer<int>(n + 1, stream);
+    kernel<decltype(d3_rows_search)>(device, "d3_rows_search")->launch(
+        per_item(n + 1, stream), samples, n_pairs, n_atoms, rowptr.data()
+    );
+
+    // flags[0]: the list is not sorted by first atom, flags[1 + Z]: atomic
+    // number Z is present
+    auto flags = DeviceBuffer<int>(2 + DFTD3_MAX_Z, stream);
+    kernel<decltype(d3_present)>(device, "d3_present")->launch(
+        per_item(n, stream), types, n_atoms, flags.data()
+    );
+
+    // CN and the compact rows, read once from the engine's list. `entries` is
+    // not initialized: d3_cn writes every entry the other kernels read
+    auto cn = DeviceBuffer<T>(n, stream);
+    auto entries = DeviceBuffer<D3Entry<T>>(static_cast<size_t>(n_pairs), stream, false);
+    auto counts = DeviceBuffer<int>(2 * n, stream);
+    auto* cn_kernel = kernel<decltype(d3_cn<In, T>)>(device, template_name<In, T>("d3_cn"));
+    cn_kernel->launch(
+        per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(nullptr),
+        samples, vectors, n_atoms, types, rcov_z, scale, cn_cutoff, cutoff,
+        cn.data(), entries.data(), counts.data(), flags.data()
+    );
+
+    auto host_flags = std::vector<int>(2 + DFTD3_MAX_Z);
+    GPULITE_CUDART_CALL(cudaMemcpyAsync(
+        host_flags.data(), flags.data(), sizeof(int) * host_flags.size(), cudaMemcpyDeviceToHost, stream
+    ));
+    GPULITE_CUDART_CALL(cudaStreamSynchronize(stream));
+
+    if (host_flags[0] != 0) {
+        auto sorted = sorted_rows(device, stream, samples, n_pairs, n_atoms);
+        rowptr = std::move(sorted.first);
+        auto ignored = DeviceBuffer<int>(1, stream);
+        cn_kernel->launch(
+            per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(sorted.second.data()),
+            samples, vectors, n_atoms, types, rcov_z, scale, cn_cutoff, cutoff,
+            cn.data(), entries.data(), counts.data(), ignored.data()
+        );
+    }
+
+    auto present = std::vector<int32_t>();
+    for (int32_t z = 1; z <= DFTD3_MAX_Z; z++) {
+        if (host_flags[static_cast<size_t>(1 + z)] != 0) {
+            present.push_back(z);
+        }
+    }
+    auto tables = this->device_tables(device, present);
+    auto n_elements = static_cast<int>(tables->n_elements);
+    auto lookup = static_cast<const int*>(tables->lookup->data());
+    auto r4r2 = static_cast<const T*>(tables->r4r2->data());
+    auto cn_ref = static_cast<const T*>(tables->cn_ref->data());
+    auto c6 = static_cast<const T*>(tables->c6->data());
+
+    auto element = DeviceBuffer<int>(n, stream);
+    kernel<decltype(d3_elements)>(device, "d3_elements")->launch(
+        per_item(n, stream), types, n_atoms, lookup, element.data()
+    );
+
+    auto mp = static_cast<size_t>(DFTD3_MP);
+    auto w = DeviceBuffer<T>(n * mp, stream);
+    auto dw = DeviceBuffer<T>(n * mp, stream);
+    auto a = DeviceBuffer<T>(n * tables->n_elements * mp, stream);
+    kernel<decltype(d3_prep<T>)>(device, template_name<T>("d3_prep"))->launch(
+        per_item(n, stream), static_cast<const T*>(cn.data()), static_cast<const int*>(element.data()),
+        cn_ref, c6, n_atoms, n_elements, w.data(), dw.data(), a.data()
+    );
+
+    auto tail_dw = DeviceBuffer<T>(tables->n_elements * mp, stream);
+    auto tail_energy = DeviceBuffer<T>(1, stream);
+    if (options_.tail) {
+        // a single block of 1024 threads, with n_elements * MP <= 103 * 8
+        // columns
+        auto pi = std::acos(-1.0);
+        auto k6 = static_cast<T>(2.0 * pi / (3.0 * volume * std::pow(options_.cutoff, 3)) * options_.s6);
+        auto k8 = static_cast<T>(2.0 * pi / (5.0 * volume * std::pow(options_.cutoff, 5)) * options_.s8);
+        kernel<decltype(d3_tail<T>)>(device, template_name<T>("d3_tail"))->launch(
+            single_block(1024, stream), static_cast<const T*>(w.data()), static_cast<const int*>(element.data()),
+            c6, r4r2, n_atoms, n_elements, k6, k8, tail_dw.data(), tail_energy.data()
+        );
+    }
+
+    auto energy = DeviceBuffer<T>(n, stream);
+    auto gradient = DeviceBuffer<T>(3 * n, stream);
+    auto strain = DeviceBuffer<T>(6 * n, stream);
+    auto grad_cn = DeviceBuffer<T>(n, stream);
+
+    // the pass with the larger cutoff reads both segments of the compact rows
+    auto pair_whole = options_.cutoff >= options_.cn_cutoff;
+    auto cn_whole = options_.cn_cutoff >= options_.cutoff;
+    kernel<decltype(d3_pair_terms<T>)>(device, template_name<T>("d3_pair_terms"))->launch(
+        per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(counts.data()),
+        static_cast<const D3Entry<T>*>(entries.data()), pair_whole, n_atoms,
+        static_cast<const int*>(element.data()), static_cast<const T*>(w.data()), static_cast<const T*>(dw.data()),
+        static_cast<const T*>(a.data()), static_cast<const T*>(tail_dw.data()), r4r2, n_elements,
+        static_cast<T>(options_.a1), static_cast<T>(options_.a2), static_cast<T>(options_.s6), static_cast<T>(options_.s8),
+        energy.data(), gradient.data(), strain.data(), grad_cn.data()
+    );
+    kernel<decltype(d3_cn_backward<T>)>(device, template_name<T>("d3_cn_backward"))->launch(
+        per_row(n, stream), static_cast<const int*>(rowptr.data()), static_cast<const int*>(counts.data()),
+        static_cast<const D3Entry<T>*>(entries.data()), cn_whole, n_atoms, types, rcov_z,
+        static_cast<const T*>(grad_cn.data()), gradient.data(), strain.data()
+    );
+
+    auto totals = DeviceBuffer<double>(7, stream);
+    kernel<decltype(d3_totals<T>)>(device, template_name<T>("d3_totals"))->launch(
+        single_block(256, stream), static_cast<const T*>(energy.data()), static_cast<const T*>(strain.data()),
+        n_atoms, static_cast<const T*>(tail_energy.data()), totals.data()
+    );
+
+    return {std::move(gradient), std::move(totals)};
+}
+
 
 void DFTD3::add_dftd3_cuda(
     const std::vector<metatomic::System>& systems,
@@ -593,15 +576,6 @@ void DFTD3::add_dftd3_cuda(
     const int64_t* stream_ptr = stream.has_value() ? &stream.value() : nullptr;
     auto version = DLPackVersion{DLPACK_MAJOR_VERSION, DLPACK_MINOR_VERSION};
 
-    auto radii = this->device_radii(device_id);
-    auto context = DeviceContext<T>{
-        device_id,
-        cuda_stream,
-        options_,
-        static_cast<const T*>(radii->data()),
-        length_to_bohr_,
-    };
-
     // the arrays used by the kernels, kept alive until they finish
     auto keep_alive = std::vector<DeviceView>();
     auto results = std::vector<DeviceSystemD3<T>>();
@@ -642,9 +616,9 @@ void DFTD3::add_dftd3_cuda(
         );
         auto n_pairs = static_cast<i64>(vectors.shape(0));
 
-        results.emplace_back(compute_system<In, T>(
-            context,
-            [&](const std::vector<int32_t>& atomic_numbers) { return this->device_tables(device_id, atomic_numbers); },
+        results.emplace_back(this->compute_system_cuda<In, T>(
+            device_id,
+            cuda_stream,
             static_cast<int>(n_atoms),
             types.template data<int>(),
             samples.template data<int>(),

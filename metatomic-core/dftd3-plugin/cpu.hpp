@@ -28,13 +28,13 @@ struct SystemD3 {
 };
 
 /// Compute the DFT-D3(BJ) energy and its gradients for one system on CPU, in
-/// f64. `element` is the element index of each atom in `tables`, `pairs` is a
-/// full pair list without self pairs, and `volume` the cell volume in Bohr^3
-/// (only used with `options.tail`).
+/// f64. `types` is the atomic number of each atom, all of them in `tables`,
+/// `pairs` is a full pair list without self pairs, and `volume` the cell volume
+/// in Bohr^3 (only used with `options.tail`).
 SystemD3 compute_cpu(
     const ElementTables& tables,
     const Dftd3Options& options,
-    const std::vector<size_t>& element,
+    const std::vector<int32_t>& types,
     const std::vector<Pair>& pairs,
     double volume
 );
