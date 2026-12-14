@@ -111,7 +111,8 @@ metatensor::DLPackArray<T> cpu_array(metatomic::DLPackTensor tensor, const char*
     return metatensor::DLPackArray<T>(tensor.release());
 }
 
-/// Write access to the CPU values of a block, through DLPack
+/// Write access to the values of a block, which must be on CPU and writable
+/// (see `ensure_writable_outputs`), through DLPack
 template <typename T>
 class WritableValues {
 public:
@@ -120,23 +121,12 @@ public:
         managed_ = array.as_dlpack({kDLCPU, 0}, nullptr, {DLPACK_MAJOR_VERSION, DLPACK_MINOR_VERSION});
         const auto& tensor = managed_->dl_tensor;
 
-        if (tensor.device.device_type != kDLCPU) {
-            this->release();
-            throw metatomic::Error("DFT-D3: the model outputs are not on CPU, but the systems are");
-        }
-
         if (tensor.dtype.code != kDLFloat || tensor.dtype.bits != 8 * sizeof(T) || tensor.dtype.lanes != 1) {
             this->release();
             throw metatomic::Error("DFT-D3: the model outputs do not have the same dtype as the systems");
         }
 
-        if (!is_writable(managed_)) {
-            this->release();
-            throw metatomic::Error("DFT-D3: the model outputs can not be modified in place");
-        }
-
         data_ = reinterpret_cast<T*>(static_cast<char*>(tensor.data) + tensor.byte_offset);
-        shape_.assign(tensor.shape, tensor.shape + tensor.ndim);
         if (tensor.strides != nullptr) {
             strides_.assign(tensor.strides, tensor.strides + tensor.ndim);
         } else {
@@ -157,15 +147,6 @@ public:
     WritableValues& operator=(const WritableValues&) = delete;
     WritableValues(WritableValues&&) = delete;
     WritableValues& operator=(WritableValues&&) = delete;
-
-    /// Whether writing to `managed` changes the original array
-    static bool is_writable(const DLManagedTensorVersioned* managed) {
-        return (managed->flags & (DLPACK_FLAG_BITMASK_READ_ONLY | DLPACK_FLAG_BITMASK_IS_COPIED)) == 0;
-    }
-
-    const std::vector<int64_t>& shape() const {
-        return shape_;
-    }
 
     template <typename... Index>
     T& operator()(Index... index) {
@@ -188,38 +169,44 @@ private:
 
     DLManagedTensorVersioned* managed_ = nullptr;
     T* data_ = nullptr;
-    std::vector<int64_t> shape_;
     std::vector<int64_t> strides_;
 };
 
-/// Whether the values of `block` can be modified in place, on the device they
-/// are stored on
-bool block_is_writable(metatensor::TensorBlock& block) {
+/// Whether the values of `block` can be modified in place. Throws if they are
+/// not on `device`.
+bool block_is_writable(metatensor::TensorBlock& block, DLDevice device) {
     auto array = block.mts_array();
-    auto* managed = array.as_dlpack(array.device(), nullptr, {DLPACK_MAJOR_VERSION, DLPACK_MINOR_VERSION});
-    auto writable = WritableValues<double>::is_writable(managed);
+    auto array_device = array.device();
+    if (array_device.device_type != device.device_type || array_device.device_id != device.device_id) {
+        throw metatomic::Error("DFT-D3: the model outputs are not on the same device as the systems");
+    }
+
+    auto* managed = array.as_dlpack(device, nullptr, {DLPACK_MAJOR_VERSION, DLPACK_MINOR_VERSION});
+    auto writable = (managed->flags & (DLPACK_FLAG_BITMASK_READ_ONLY | DLPACK_FLAG_BITMASK_IS_COPIED)) == 0;
     if (managed->deleter != nullptr) {
         managed->deleter(managed);
     }
     return writable;
 }
 
-/// Whether the values and gradients of all blocks in `tensor` can be modified
-/// in place
-bool tensor_is_writable(metatensor::TensorMap& tensor) {
+/// Make sure the values and gradients of all blocks in `tensor` can be
+/// modified in place on `device`, cloning `tensor` if needed. Throws if they
+/// are not on `device`.
+void ensure_writable_outputs(metatensor::TensorMap& tensor, DLDevice device) {
+    // check all arrays, so that every one of them is on `device`
+    auto writable = true;
     for (uintptr_t i = 0; i < tensor.keys().count(); i++) {
         auto block = tensor.block_by_id(i);
-        if (!block_is_writable(block)) {
-            return false;
-        }
+        writable = block_is_writable(block, device) && writable;
         for (const auto& parameter: block.gradients_list()) {
             auto gradient = block.gradient(parameter);
-            if (!block_is_writable(gradient)) {
-                return false;
-            }
+            writable = block_is_writable(gradient, device) && writable;
         }
     }
-    return true;
+
+    if (!writable) {
+        tensor = tensor.clone();
+    }
 }
 
 } // namespace
@@ -368,12 +355,10 @@ std::vector<metatensor::TensorMap> DFTD3::execute_inner(
         }
         auto energy_factor = metatomic::unit_conversion_factor("hartree", energy_unit);
 
-        auto& energy = outputs[index];
-        if (!tensor_is_writable(energy)) {
-            energy = energy.clone();
-        }
-
         auto positions = systems[0].positions();
+        auto& energy = outputs[index];
+        ensure_writable_outputs(energy, positions->dl_tensor.device);
+
         if (positions->dl_tensor.device.device_type == kDLCUDA) {
             this->add_dftd3_cuda(systems, energy, request, energy_factor, stream);
             continue;

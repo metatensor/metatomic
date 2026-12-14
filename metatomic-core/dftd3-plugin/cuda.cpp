@@ -249,11 +249,6 @@ public:
         return tensor_->dl_tensor.shape[dim];
     }
 
-    /// Whether writing to this view changes the original array
-    bool writable() const {
-        return (tensor_->flags & (DLPACK_FLAG_BITMASK_READ_ONLY | DLPACK_FLAG_BITMASK_IS_COPIED)) == 0;
-    }
-
 private:
     explicit DeviceView(DLManagedTensorVersioned* tensor): tensor_(tensor) {}
 
@@ -642,9 +637,6 @@ void DFTD3::add_dftd3_cuda(
     auto energy_values = DeviceView::create<In>(
         energy_values_array.as_dlpack(device, stream_ptr, version), device, "energy values"
     );
-    if (!energy_values.writable()) {
-        throw metatomic::Error("DFT-D3: the model outputs can not be modified in place");
-    }
     auto energy_rows = static_cast<int>(energy_samples.shape(0));
 
     const auto& gradients = request.gradients();
@@ -674,9 +666,6 @@ void DFTD3::add_dftd3_cuda(
         auto gradient_values = DeviceView::create<In>(
             gradient_values_array.as_dlpack(device, stream_ptr, version), device, "positions gradient values"
         );
-        if (!gradient_values.writable()) {
-            throw metatomic::Error("DFT-D3: the model outputs can not be modified in place");
-        }
         auto rows = static_cast<int>(gradient_samples.shape(0));
 
         auto add_positions = kernel<decltype(d3_add_positions<In, T>)>(
@@ -705,9 +694,6 @@ void DFTD3::add_dftd3_cuda(
         auto gradient_values = DeviceView::create<In>(
             gradient_values_array.as_dlpack(device, stream_ptr, version), device, "strain gradient values"
         );
-        if (!gradient_values.writable()) {
-            throw metatomic::Error("DFT-D3: the model outputs can not be modified in place");
-        }
         auto rows = static_cast<int>(gradient_samples.shape(0));
 
         auto add_strain = kernel<decltype(d3_add_strain_gradient<In>)>(
