@@ -41,12 +41,35 @@ def test_capabilities_and_metadata():
     assert capabilities.atomic_types == [29, 79]
     assert capabilities.interaction_range == float("inf")
     assert capabilities.length_unit == "angstrom"
-    assert [output.name for output in capabilities.outputs] == ["energy"]
-    assert capabilities.outputs[0].gradients == ["positions", "strain"]
+
+    energy, atomic_energy = capabilities.outputs
+    assert energy.name == "energy"
+    assert energy.sample_kind == "system"
+    assert energy.gradients == ["positions", "strain"]
+    assert atomic_energy.name == "energy"
+    assert atomic_energy.sample_kind == "atom"
+    assert atomic_energy.gradients == []
 
     assert model.metadata().name == "ASE calculator (EMT)"
     assert model.requested_pair_lists(capabilities.outputs) == []
     assert model.requested_inputs(capabilities.outputs) == []
+
+
+def test_calculator_properties():
+    calculator = ase.calculators.emt.EMT()
+
+    # outputs and gradients follow what the calculator implements
+    calculator.implemented_properties = ["energy"]
+    model = ASEModel(calculator, atomic_types=[29])
+
+    (energy,) = model.capabilities().outputs
+    assert energy.sample_kind == "system"
+    assert energy.gradients == []
+
+    calculator.implemented_properties = ["forces"]
+    message = "the EMT calculator can not compute energies"
+    with pytest.raises(ValueError, match=message):
+        ASEModel(calculator, atomic_types=[29])
 
 
 def test_energy_forces_stress():
@@ -78,6 +101,49 @@ def test_energy_forces_stress():
             -positions_gradient.values[in_system, :, 0],
             atoms.get_forces(),
         )
+
+
+def test_atomic_energies():
+    model = ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
+
+    first = _periodic_copper()
+    second = _periodic_copper()
+    second.rattle(stdev=0.05, seed=1)
+
+    energy = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="system",
+        gradients=[],
+    )
+
+    atomic_energy = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="atom",
+        gradients=[],
+    )
+
+    outputs = execute_model(
+        model,
+        [_system(first), _system(second)],
+        [energy, atomic_energy],
+        check_consistency=True,
+    )
+
+    energies = outputs[0].block().values[:, 0]
+    atomic_block = outputs[1].block()
+
+    assert atomic_block.samples.names == ["system", "atom"]
+
+    for system_i, atoms in enumerate([first, second]):
+        atoms.calc = ase.calculators.emt.EMT()
+
+        in_system = atomic_block.samples.column("system") == system_i
+        atomic_energies = atomic_block.values[in_system, 0]
+
+        assert np.allclose(atomic_energies, atoms.get_potential_energies())
+        assert np.allclose(atomic_energies.sum(), energies[system_i])
 
 
 def _strained_energy(atoms, strain):
@@ -116,12 +182,26 @@ def test_strain_gradient():
 def test_no_systems():
     model = ASEModel(ase.calculators.emt.EMT(), atomic_types=[29])
 
-    outputs = execute_model(model, [], [ENERGY], check_consistency=True)
-    block = outputs[0].block()
+    atomic_energy = Quantity(
+        name="energy",
+        unit="eV",
+        sample_kind="atom",
+        gradients=[],
+    )
 
+    outputs = execute_model(
+        model,
+        [],
+        [ENERGY, atomic_energy],
+        check_consistency=True,
+    )
+
+    block = outputs[0].block()
     assert block.values.shape == (0, 1)
     assert block.gradient("positions").values.shape == (0, 3, 1)
     assert block.gradient("strain").values.shape == (0, 3, 3, 1)
+
+    assert outputs[1].block().values.shape == (0, 1)
 
 
 def test_unit_conversion():
