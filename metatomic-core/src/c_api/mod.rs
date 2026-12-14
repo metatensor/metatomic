@@ -3,6 +3,7 @@
 #[macro_use]
 mod status;
 pub use self::status::{mta_status_t, catch_unwind};
+pub(crate) use self::status::last_error_message;
 
 mod utils;
 pub use self::utils::mta_string_t;

@@ -1,4 +1,7 @@
 import math
+import os
+import subprocess
+import sys
 import warnings
 from typing import Dict, List, Optional
 
@@ -708,6 +711,20 @@ def test_plugin(tmp_path, system):
     message = "this model does not declare a length unit"
     with pytest.raises(MetatomicError, match=message):
         metatomic.load_model(path, plugin_name="legacy")
+
+
+def test_plugin_autoload(tmp_path):
+    path = str(tmp_path / "harmonic-pairs.pt")
+    harmonic_pairs_model().save(path)
+
+    # use a separate process, where no plugin is registered yet
+    load = f"import metatomic; print(metatomic.load_model({path!r}).metadata().name)"
+    env = {**os.environ, "METATOMIC_PYTHON": sys.executable}
+    result = subprocess.run(
+        [sys.executable, "-c", load], env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == "harmonic pairs"
 
 
 class Harmonic(torch.nn.Module):

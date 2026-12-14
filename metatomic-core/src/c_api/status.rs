@@ -52,6 +52,14 @@ pub enum mta_status_t {
     MTA_INTERNAL_ERROR = 255,
 }
 
+/// Get the message of the last error set in the current thread, for example by
+/// a plugin calling `mta_set_last_error` before returning a non-success status.
+pub(crate) fn last_error_message() -> String {
+    LAST_ERROR.with(|last_error| {
+        last_error.borrow().message.to_string_lossy().into_owned()
+    })
+}
+
 /// `std::panic::catch_unwind` that automatically transform
 /// the error into `mta_status_t`.
 pub fn catch_unwind<F>(function: F) -> mta_status_t
