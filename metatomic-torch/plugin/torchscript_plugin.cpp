@@ -306,47 +306,63 @@ static std::optional<std::pair<int, int>> major_minor(const std::string& version
     }
 }
 
+/// Check if `path` is a file exported by `TorchScriptModel`, from its
+/// `metatomic-version` record.
+///
+/// This should be kept in sync with the code for automatically loading plugins
+/// in `metatomic-core/src/plugin/autoload.rs`
+static bool is_torchscript_model(const std::string& path) {
+    try {
+        auto reader = caffe2::serialize::PyTorchStreamReader(path);
+
+        // Files exported by `TorchScriptModel` record the version of
+        // metatomic-torch used to export them. Files exported by
+        // `AtomisticModel` always use a 0.1 version, and are handled by the
+        // legacy plugin.
+        if (!reader.hasRecord("extra/metatomic-version")) {
+            return false;
+        }
+
+        auto recorded_version = read_extra_record(reader, "metatomic-version");
+        auto version = major_minor(recorded_version);
+
+        if (!version.has_value() || version.value() == std::make_pair(0, 1)) {
+            return false;
+        }
+
+        // this looks like a TorchScript model with the new API, we check the
+        // version to send a warning if the user is running a more recent
+        // version of metatomic-torch than the one used to export the model.
+        //
+        // versions with the same major number (and the same minor number for 0.x
+        // versions) are compatible
+        auto current_version = metatomic_torch::version();
+        auto current = major_minor(current_version).value();
+        auto compatible = current.first == version->first && (
+            current.first != 0 || current.second == version->second
+        );
+        if (!compatible) {
+            TORCH_WARN(
+                "the model at '", path, "' was exported with metatomic-torch v",
+                recorded_version, ", which is not compatible with the current version (v",
+                current_version, "); proceed at your own risk."
+            );
+        }
+
+        return true;
+    } catch (const std::exception&) {
+        // not a file, or not a TorchScript archive
+        return false;
+    }
+}
+
 static std::unique_ptr<metatomic::BaseModel> load_model(
     const std::string& load_from,
     const std::map<std::string, std::string>& options
 ) {
-    auto reader = std::unique_ptr<caffe2::serialize::PyTorchStreamReader>();
-    try {
-        reader = std::make_unique<caffe2::serialize::PyTorchStreamReader>(load_from);
-    } catch (const std::exception&) {
-        // not a file, or not a TorchScript archive
+    if (!is_torchscript_model(load_from)) {
         return nullptr;
     }
-
-    // Files exported by `TorchScriptModel` record the version of
-    // metatomic-torch used to export them. Files exported by `AtomisticModel`
-    // always use a 0.1 version, and are handled by the legacy plugin.
-    if (!reader->hasRecord("extra/metatomic-version")) {
-        return nullptr;
-    }
-
-    auto recorded_version = read_extra_record(*reader, "metatomic-version");
-    auto recorded = major_minor(recorded_version);
-    if (!recorded.has_value() || recorded.value() == std::make_pair(0, 1)) {
-        return nullptr;
-    }
-
-    // versions with the same major number (and the same minor number for 0.x
-    // versions) are compatible
-    auto current_version = metatomic_torch::version();
-    auto current = major_minor(current_version).value();
-    auto compatible = current.first == recorded->first && (
-        current.first != 0 || current.second == recorded->second
-    );
-    if (!compatible) {
-        TORCH_WARN(
-            "the model at '", load_from, "' was exported with metatomic-torch v",
-            recorded_version, ", which is not compatible with the current version (v",
-            current_version, "); proceed at your own risk."
-        );
-    }
-
-    reader.reset();
 
     auto extensions_directory = c10::optional<std::string>();
     auto device = c10::optional<std::string>();
@@ -360,7 +376,6 @@ static std::unique_ptr<metatomic::BaseModel> load_model(
             model_options.insert(name, value);
         }
     }
-
 
     load_model_extensions(load_from, extensions_directory);
 

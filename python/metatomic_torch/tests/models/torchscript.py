@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from typing import Optional
 
 import metatensor as mts
@@ -449,6 +452,44 @@ def test_plugin(tmp_path, system):
     message = "does not define a 'capabilities' method"
     with pytest.raises(MetatomicError, match=message):
         metatomic.load_model(other, plugin_name="torchscript")
+
+
+def test_plugin_autoload(tmp_path):
+    path = str(tmp_path / "model.pt")
+    PairModel().save(path)
+
+    # use separate processes, where no plugin is registered yet
+    load = f"import metatomic; print(metatomic.load_model({path!r}).metadata().name)"
+    env = {**os.environ, "METATOMIC_PYTHON": sys.executable}
+    result = subprocess.run(
+        [sys.executable, "-c", load], env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == "pair model"
+
+    # giving a plugin name never loads plugins automatically
+    load_with_name = (
+        f"import metatomic; metatomic.load_model({path!r}, plugin_name='torchscript')"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", load_with_name], env=env, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "no plugin named 'torchscript' is registered" in result.stderr
+
+    # the Python interpreter that should tell us where the plugin is does not exist
+    not_python = str(tmp_path / "not-python")
+    env["METATOMIC_PYTHON"] = not_python
+    result = subprocess.run(
+        [sys.executable, "-c", load], env=env, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "but none could load the model" in result.stderr
+    assert (
+        "could not automatically load the 'torchscript' plugin: invalid parameter: "
+        f"failed to run the Python interpreter at '{not_python}' "
+        "(from METATOMIC_PYTHON)"
+    ) in result.stderr
 
 
 def check_outputs(energy, system, device):

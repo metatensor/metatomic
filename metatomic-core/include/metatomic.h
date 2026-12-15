@@ -45,7 +45,9 @@
  *
  * The callback takes a :c:type:`mta_plugin_t` as an argument and return a
  * :c:type:`mta_status_t`. The code block should return a
- * :c:type:`mta_status_t`, typically the one returned by the callback.
+ * :c:type:`mta_status_t`, typically the one returned by the callback. If
+ * returning a new status, the plugin should call :c:func:`mta_set_last_error`
+ * to set the error message.
  *
  * .. code-block:: c
  *
@@ -802,9 +804,9 @@ enum mta_status_t mta_load_plugin(const char *path);
  * Load a model from `load_from` with the given options.
  *
  * If `plugin_name` is a NULL pointer, metatomic will try to determine the
- * correct plugin to use by checking the `load_from` parameter. If we can not
- * determine the correct plugin, we then try to load the model with each
- * registered plugin until one succeeds.
+ * correct plugin to use by checking the `load_from` parameter, and load this
+ * plugin if it is not already loaded. If the plugin can not be determined, we
+ * try to load the model with all registered plugins.
  *
  * If `plugin_name` is given, then we only try to load the model with the
  * specified plugin, and return an error if the plugin can not load the model.

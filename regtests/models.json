@@ -33,8 +33,13 @@
   "pet-mad-s-v1.5.0": {
     "dependencies": ["upet"],
     "source": [
+      "import metatomic.torch as mta",
       "import upet",
-      "upet.save_upet(model='pet-mad', size='s', version='1.5.0')"
+      "model = upet.get_upet(model='pet-mad', size='s', version='1.5.0')",
+      "# PET declares all its outputs per atom, but non_conservative_stress is per system",
+      "capabilities = model.capabilities()",
+      "capabilities.outputs['non_conservative_stress'].sample_kind = 'system'",
+      "mta.AtomisticModel(model, model.metadata(), capabilities).save('pet-mad-s-v1.5.0.pt')"
     ]
   },
   "shiftml4": {

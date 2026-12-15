@@ -85,19 +85,19 @@ pub unsafe extern "C" fn mta_load_plugin(path: *const c_char) -> mta_status_t {
             let path = path.to_str().map_err(|_| {
                 Error::InvalidParameter("invalid UTF-8 in plugin path".into())
             })?;
-            Some(path)
+            Some(std::path::Path::new(path))
         };
 
-        crate::plugin::load_plugin(path)
+        crate::plugin::load_plugin(path, &[])
     })
 }
 
 /// Load a model from `load_from` with the given options.
 ///
 /// If `plugin_name` is a NULL pointer, metatomic will try to determine the
-/// correct plugin to use by checking the `load_from` parameter. If we can not
-/// determine the correct plugin, we then try to load the model with each
-/// registered plugin until one succeeds.
+/// correct plugin to use by checking the `load_from` parameter, and load this
+/// plugin if it is not already loaded. If the plugin can not be determined, we
+/// try to load the model with all registered plugins.
 ///
 /// If `plugin_name` is given, then we only try to load the model with the
 /// specified plugin, and return an error if the plugin can not load the model.
