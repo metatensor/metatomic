@@ -23,6 +23,7 @@ class System:
         positions: torch.Tensor,
         cell: torch.Tensor,
         pbc: torch.Tensor,
+        length_unit: str = "",
     ):
         """
         You can create a :py:class:`System` with ``types``, ``positions`` and ``cell``
@@ -47,6 +48,8 @@ class System:
 
         :param pbc: tensor containing 3 boolean values, indicating which dimensions are
             periodic along each axis, in the same order as the cell vectors.
+
+        :param length_unit: unit of length used by ``positions`` and ``cell``.
         """
 
         raise THIS_CODE_SHOULD_NOT_RUN
@@ -99,6 +102,13 @@ class System:
 
             Setting this property is deprecated and will be removed in a future
             version. Create a new :py:class:`System` instead.
+        """
+        raise THIS_CODE_SHOULD_NOT_RUN
+
+    @property
+    def length_unit(self) -> str:
+        """
+        Unit of length used by the positions and cell of this system.
         """
         raise THIS_CODE_SHOULD_NOT_RUN
 

@@ -30,7 +30,13 @@ def pbc():
 
 @pytest.fixture
 def system(types, positions, cell, pbc):
-    return System(types=types, positions=positions, cell=cell, pbc=pbc)
+    return System(
+        types=types,
+        positions=positions,
+        cell=cell,
+        pbc=pbc,
+        length_unit="angstrom",
+    )
 
 
 @pytest.fixture
@@ -58,7 +64,7 @@ def neighbors():
 
 
 def test_system(types, positions, cell, pbc, neighbors):
-    system = System(types, positions, cell, pbc)
+    system = System(types, positions, cell, pbc, length_unit="angstrom")
 
     assert torch.all(system.types == types)
     assert torch.all(system.positions == positions)
@@ -74,6 +80,7 @@ def test_system(types, positions, cell, pbc, neighbors):
         positions,
         cell=torch.zeros_like(cell),
         pbc=torch.tensor([False, False, False]),
+        length_unit="angstrom",
     )
     expected = "System with 8 atoms, non periodic"
     assert str(system) == expected
@@ -95,6 +102,21 @@ def test_system(types, positions, cell, pbc, neighbors):
     assert system.known_pairs() == [
         PairListOptions(cutoff=3.5, full_list=False, strict=True)
     ]
+
+
+def test_length_unit(types, positions, cell, pbc):
+    system = System(types, positions, cell, pbc, "angstrom")
+    assert system.length_unit == "angstrom"
+
+    system = System(
+        types=types, positions=positions, cell=cell, pbc=pbc, length_unit="nm"
+    )
+    assert system.length_unit == "nm"
+    assert system.to(dtype=torch.float64).length_unit == "nm"
+
+    message = "can't set attribute"
+    with pytest.raises(RuntimeError, match=message):
+        system.length_unit = "bohr"
 
 
 def test_deprecated_system_functions(system, neighbors):
@@ -193,30 +215,30 @@ def test_custom_data(system):
 @pytest.mark.filterwarnings("ignore:setting `System.*` is deprecated")
 def test_data_validation(types, positions, cell, pbc):
     # this should run without error:
-    system = System(types, positions, cell, pbc)
+    system = System(types, positions, cell, pbc, length_unit="angstrom")
 
     # ===== device checks ===== #
     message = "`types`, `positions`, `cell`, and `pbc` must be on the same device"
     with pytest.raises(RuntimeError, match=message):
-        System(types.to(device="meta"), positions, cell, pbc)
+        System(types.to(device="meta"), positions, cell, pbc, length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.types = types.to(device="meta")
 
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions.to(device="meta"), cell, pbc)
+        System(types, positions.to(device="meta"), cell, pbc, length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.positions = positions.to(device="meta")
 
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, cell.to(device="meta"), pbc)
+        System(types, positions, cell.to(device="meta"), pbc, length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.cell = cell.to(device="meta")
 
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, cell, pbc.to(device="meta"))
+        System(types, positions, cell, pbc.to(device="meta"), length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.pbc = pbc.to(device="meta")
@@ -226,14 +248,16 @@ def test_data_validation(types, positions, cell, pbc):
         "`types` must be a \\(n_atoms,\\) tensor, got a tensor with shape \\[8, 1\\]"
     )
     with pytest.raises(RuntimeError, match=message):
-        System(types.reshape(-1, 1), positions, cell, pbc)
+        System(types.reshape(-1, 1), positions, cell, pbc, length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.types = types.reshape(-1, 1)
 
     message = "`types` must be a tensor of integers, got torch.float64 instead"
     with pytest.raises(ValueError, match=message):
-        System(types.to(dtype=torch.float64), positions, cell, pbc)
+        System(
+            types.to(dtype=torch.float64), positions, cell, pbc, length_unit="angstrom"
+        )
 
     with pytest.raises(ValueError, match=message):
         system.types = types.to(dtype=torch.float64)
@@ -244,7 +268,7 @@ def test_data_validation(types, positions, cell, pbc):
         "got a tensor with shape \\[1, 8, 3\\]"
     )
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions.reshape(1, -1, 3), cell, pbc)
+        System(types, positions.reshape(1, -1, 3), cell, pbc, length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.positions = positions.reshape(1, -1, 3)
@@ -254,7 +278,9 @@ def test_data_validation(types, positions, cell, pbc):
         "got a tensor with shape \\[8, 3\\]"
     )
     with pytest.raises(RuntimeError, match=message):
-        System(torch.hstack([types, types]), positions, cell, pbc)
+        System(
+            torch.hstack([types, types]), positions, cell, pbc, length_unit="angstrom"
+        )
 
     message = (
         "`positions` must be a \\(n_atoms x 3\\) tensor, "
@@ -265,7 +291,9 @@ def test_data_validation(types, positions, cell, pbc):
 
     message = "`positions` must be a tensor of 32 or 64-bit floating point data"
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions.to(dtype=torch.int32), cell, pbc)
+        System(
+            types, positions.to(dtype=torch.int32), cell, pbc, length_unit="angstrom"
+        )
 
     message = "`cell` must have the same dtype as `positions`, got f32 and f64"
     with pytest.raises(RuntimeError, match=message):
@@ -276,21 +304,25 @@ def test_data_validation(types, positions, cell, pbc):
         "`cell` must be a \\(3 x 3\\) tensor, got a tensor with shape \\[3, 1, 3\\]"
     )
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, cell.reshape(3, 1, 3), pbc)
+        System(types, positions, cell.reshape(3, 1, 3), pbc, length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.cell = cell.reshape(3, 1, 3)
 
     message = "`cell` must be a \\(3 x 3\\) tensor, got a tensor with shape \\[6, 3\\]"
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, torch.vstack([cell, cell]), pbc)
+        System(
+            types, positions, torch.vstack([cell, cell]), pbc, length_unit="angstrom"
+        )
 
     with pytest.raises(RuntimeError, match=message):
         system.cell = torch.vstack([cell, cell])
 
     message = "`cell` must have the same dtype as `positions`, got i32 and f32"
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, cell.to(dtype=torch.int32), pbc)
+        System(
+            types, positions, cell.to(dtype=torch.int32), pbc, length_unit="angstrom"
+        )
 
     message = "`cell` must have the same dtype as `positions`, got f64 and f32"
     with pytest.raises(RuntimeError, match=message):
@@ -299,14 +331,16 @@ def test_data_validation(types, positions, cell, pbc):
     # ===== pbc checks ===== #
     message = "`pbc` must contain 3 entries, got a tensor with shape \\[3, 1\\]"
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, cell, pbc.reshape(-1, 1))
+        System(types, positions, cell, pbc.reshape(-1, 1), length_unit="angstrom")
 
     with pytest.raises(RuntimeError, match=message):
         system.pbc = pbc.reshape(-1, 1)
 
     message = "`pbc` must be a tensor of booleans"
     with pytest.raises(RuntimeError, match=message):
-        System(types, positions, cell, pbc.to(dtype=torch.int32))
+        System(
+            types, positions, cell, pbc.to(dtype=torch.int32), length_unit="angstrom"
+        )
 
     with pytest.raises(RuntimeError, match=message):
         system.pbc = pbc.to(dtype=torch.int32)
@@ -519,6 +553,7 @@ def test_partial_pbc():
         torch.tensor([[1.0, 1.0, 1.0]]),
         torch.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
         pbc=torch.tensor([True, False, True]),
+        length_unit="angstrom",
     )
 
     message = (
@@ -531,6 +566,7 @@ def test_partial_pbc():
             torch.tensor([[1.0, 1.0, 1.0]]),
             torch.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
             pbc=torch.tensor([True, False, True]),
+            length_unit="angstrom",
         )
 
     with pytest.raises(RuntimeError, match=message):

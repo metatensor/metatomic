@@ -44,6 +44,7 @@ def test_export_atomistic_model(tmp_path):
         positions=torch.tensor([[1.0, 1, 1]], dtype=torch.float64, requires_grad=True),
         cell=torch.zeros([3, 3], dtype=torch.float64),
         pbc=torch.tensor([False, False, False]),
+        length_unit="angstrom",
     )
 
     outputs = {
@@ -89,6 +90,7 @@ def test_plumed_example(tmp_path):
         ),
         cell=torch.zeros([3, 3], dtype=torch.float64),
         pbc=torch.tensor([False, False, False]),
+        length_unit="angstrom",
     )
 
     outputs = {"feature": ModelOutput(sample_kind="system")}

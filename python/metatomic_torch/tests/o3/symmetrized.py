@@ -116,6 +116,7 @@ def _forward_test_system(
         positions=position_values,
         cell=torch.zeros((3, 3), dtype=dtype),
         pbc=torch.tensor([False, False, False]),
+        length_unit="angstrom",
     )
 
 
@@ -1213,6 +1214,7 @@ class TestSymmetrizedModelForward:
                 positions=torch.tensor(positions, dtype=torch.float64),
                 cell=torch.zeros((3, 3), dtype=torch.float64),
                 pbc=torch.tensor([False, False, False]),
+                length_unit="angstrom",
             )
             for types, positions in [
                 ([1, 1], [[1.0, 2.0, 3.0], [0.0, 1.0, 0.0]]),
@@ -1249,6 +1251,7 @@ class TestSymmetrizedModelForward:
             ),
             cell=torch.zeros((3, 3), dtype=torch.float64),
             pbc=torch.tensor([False, False, False]),
+            length_unit="angstrom",
         )
         model = SymmetrizedModel(
             _AtomTypeFeatureModel([]),
@@ -1580,6 +1583,7 @@ class TestSymmetrizedModelForward:
             positions=positions @ strain,
             cell=system.cell @ strain,
             pbc=system.pbc,
+            length_unit="angstrom",
         )
         torch.manual_seed(0)
         reference = model(

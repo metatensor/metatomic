@@ -443,6 +443,7 @@ def argon():
         positions=torch.tensor(positions, dtype=torch.float64),
         cell=2 * a * torch.eye(3, dtype=torch.float64),
         pbc=torch.ones(3, dtype=torch.bool),
+        length_unit="angstrom",
     )
 
 
@@ -484,6 +485,7 @@ def _eval(
         positions=system.positions.clone().requires_grad_(positions_requires_grad),
         cell=system.cell.clone(),
         pbc=system.pbc,
+        length_unit="angstrom",
     )
     strain = None
     if with_strain:
@@ -502,6 +504,7 @@ def _eval(
             cell=system.cell @ strain,
             types=system.types,
             pbc=system.pbc,
+            length_unit="angstrom",
         )
 
     systems = [system]

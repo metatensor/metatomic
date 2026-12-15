@@ -825,6 +825,7 @@ def transform_systems_batched(
                 types=system.types,
                 cell=cells[0],
                 pbc=system.pbc,
+                length_unit=system.length_unit,
             )
         )
 

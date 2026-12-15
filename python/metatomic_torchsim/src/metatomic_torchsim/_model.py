@@ -416,6 +416,7 @@ class MetatomicModel(ModelInterface):
                     types=sys_types,
                     cell=sys_cell,
                     pbc=sys_pbc,
+                    length_unit="angstrom",
                 )
             )
 
