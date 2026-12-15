@@ -77,6 +77,11 @@ static void check_systems(const metatomic::System& system, const metatomic::Syst
 
 
 TEST_CASE("System basics") {
+    // Any change here means the ABI will break and the new version will need to
+    // be a major version bump.
+    CHECK(sizeof(metatomic::System) == 24);
+    CHECK(sizeof(metatomic::DLPackTensor) == 24);
+
     auto system = test_system(4);
 
     CHECK(system.size() == 4);

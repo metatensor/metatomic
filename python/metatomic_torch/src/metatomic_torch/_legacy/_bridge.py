@@ -6,31 +6,44 @@ by wrapping them in a :py:class:`metatomic.TorchModel`.
 
 import collections
 import copy
-import ctypes
 import os
 from typing import Optional
 
 import metatensor as mts
 import torch
-from metatensor._c_api import mts_labels_t
 
-from metatomic_torch import (
-    ModelOutput,
-    is_atomistic_model,
-    load_atomistic_model,
-    pick_device,
+from metatomic import (
+    ModelCapabilities,
+    ModelMetadata,
+    PairListOptions,
+    Quantity,
+    System,
+    TorchModel,
 )
-from metatomic_torch import System as TorchSystem
 
-from .._capabilities import ModelCapabilities
-from .._metadata import ModelMetadata
-from .._quantity import Quantity
-from .._system import PairListOptions, System
-from ._torch import TorchModel
+from .. import System as TorchSystem
+from .._conversions import convert_block, convert_labels, convert_tensor
+from .._quantities import current_quantity_name
+from . import ModelOutput, pick_device
+from ._model import is_atomistic_model, load_atomistic_model
 
 
 # legacy device names that are spelled differently in metatomic
 _RENAMED_DEVICES = {"mps": "metal"}
+
+# metatomic-torch also accepted the deprecated name of these outputs as the name of
+# their properties, metatomic-core only accepts the current one
+_DEPRECATED_PROPERTIES = {
+    "non_conservative_force": "non_conservative_forces",
+    "position": "positions",
+    "momentum": "momenta",
+    "mass": "masses",
+    "velocity": "velocities",
+}
+
+# the legacy API allowed requesting any per-atom output per system; only keep this for
+# the quantities where the per-system value is the sum of the per-atom ones
+_SUMMED_QUANTITIES = ["energy", "energy_ensemble", "charge"]
 
 
 class LegacyModel(TorchModel):
@@ -45,15 +58,19 @@ class LegacyModel(TorchModel):
     ``explicit_gradients`` of the legacy model are declared as explicit gradients, and
     only the remaining ones are computed with autograd.
 
-    Outputs declared with ``sample_kind="atom"`` are also declared with
-    ``sample_kind="system"``, since the legacy API allowed requesting both. Outputs
-    keep the name declared by the model, deprecated names are not translated.
+    Per-atom ``energy``, ``energy_ensemble`` and ``charge`` outputs can also be
+    requested with ``sample_kind="system"``, and outputs declared with a deprecated
+    name (e.g. ``non_conservative_forces``) are available under their current name
+    (``non_conservative_force``).
 
     .. code-block:: python
 
         import metatomic
+        import metatomic.torch
 
-        model = metatomic.LegacyModel("model.pt", extensions_directory="extensions/")
+        model = metatomic.torch.LegacyModel(
+            "model.pt", extensions_directory="extensions/"
+        )
         energy = metatomic.Quantity(
             name="energy", unit="eV", sample_kind="system", gradients=["positions"]
         )
@@ -102,10 +119,17 @@ class LegacyModel(TorchModel):
         self._legacy_devices = list(capabilities.supported_devices)
 
         # AtomisticModel also lists outputs under their deprecated or current names,
-        # only keep the names declared by the model
+        # only keep the names declared by the model, indexed by their current name. A
+        # deprecated name is ignored if the model also declares the current one.
+        self._legacy_names = {}
+        for name in model._model_capabilities_outputs_names:
+            current = current_quantity_name(name)
+            if current == name or current not in self._legacy_names:
+                self._legacy_names[current] = name
+
         declared = {
-            name: capabilities.outputs[name]
-            for name in model._model_capabilities_outputs_names
+            name: capabilities.outputs[legacy_name]
+            for name, legacy_name in self._legacy_names.items()
         }
         self._capabilities = ModelCapabilities(
             atomic_types=list(capabilities.atomic_types),
@@ -125,10 +149,10 @@ class LegacyModel(TorchModel):
                     gradients=output.explicit_gradients,
                 )
                 for name, output in declared.items()
-                # the legacy API allowed requesting per-atom outputs per-system
                 for sample_kind in (
                     ["atom", "system"]
                     if output.sample_kind == "atom"
+                    and name.split("/")[0] in _SUMMED_QUANTITIES
                     else [output.sample_kind]
                 )
             ],
@@ -228,7 +252,9 @@ class LegacyModel(TorchModel):
 
         torch_selected = None
         if selected_atoms is not None:
-            torch_selected = _convert_labels(selected_atoms, mts.torch, device)
+            torch_selected = convert_labels(selected_atoms, mts.torch, device)
+
+        legacy_names = [self._legacy_names.get(o.name, o.name) for o in outputs]
 
         # the legacy API is keyed by name, so the same name requested with different
         # sample kinds needs separate calls
@@ -237,7 +263,7 @@ class LegacyModel(TorchModel):
             # like AtomisticModel, give the requests to the module as-is: it computes
             # outputs in the declared units, and execute_model converts them
             legacy_outputs = {
-                outputs[i].name: ModelOutput(
+                legacy_names[i]: ModelOutput(
                     unit=outputs[i].unit,
                     sample_kind=outputs[i].sample_kind,
                     explicit_gradients=outputs[i].gradients,
@@ -247,10 +273,11 @@ class LegacyModel(TorchModel):
             }
             values = self.model(torch_systems, legacy_outputs, torch_selected)
             for i in batch:
-                tensor = values[outputs[i].name]
+                tensor = values[legacy_names[i]]
                 if device != systems_device:
                     tensor = tensor.to(device=systems_device)
-                results[i] = _convert_tensor(tensor, mts)
+                tensor = convert_tensor(tensor, mts)
+                results[i] = _current_properties(tensor, outputs[i].name)
 
         return results
 
@@ -261,12 +288,12 @@ class LegacyModel(TorchModel):
             self._neighbor_lists, self._pair_lists, strict=True
         ):
             # the pair vectors are already registered with autograd by TorchModel
-            pairs = _convert_block(system.pairs(options), mts.torch)
+            pairs = convert_block(system.pairs(options), mts.torch)
             result.add_pairs(torch_options, pairs)
 
         for name in system.known_custom_data():
             result.add_custom_data(
-                name, _convert_tensor(system.custom_data(name), mts.torch)
+                name, convert_tensor(system.custom_data(name), mts.torch)
             )
 
         return result
@@ -283,40 +310,9 @@ def _unique_name_batches(outputs: list[Quantity]) -> list[list[int]]:
     return list(batches.values())
 
 
-# Conversions between metatensor (core) and metatensor.torch, without copying any
-# data. ``mts_module`` is the module to convert to, either ``metatensor`` or
-# ``metatensor.torch``.
-
-
-def _convert_labels(labels, mts_module, device):
-    ptr = labels.release()
-    if mts_module is mts.torch:
-        ptr = ctypes.cast(ptr, ctypes.c_void_p).value
-    else:
-        ptr = ctypes.cast(ptr, ctypes.POINTER(mts_labels_t))
-
-    labels = mts_module.Labels.unsafe_from_ptr(ptr, array_backend="torch")
-    return labels.to(device=device)
-
-
-def _convert_block(block, mts_module):
-    # The two bindings read each other's arrays through DLPack, which does not keep the
-    # autograd graph, so blocks are re-created around the same values instead of sharing
-    # the C objects.
-    device = block.values.device
-    result = mts_module.TensorBlock(
-        values=block.values,
-        samples=_convert_labels(block.samples, mts_module, device),
-        components=[_convert_labels(c, mts_module, device) for c in block.components],
-        properties=_convert_labels(block.properties, mts_module, device),
-    )
-    for parameter, gradient in block.gradients():
-        result.add_gradient(parameter, _convert_block(gradient, mts_module))
-    return result
-
-
-def _convert_tensor(tensor, mts_module):
-    blocks = [_convert_block(block, mts_module) for block in tensor.blocks()]
-    device = blocks[0].values.device if blocks else tensor.device
-    keys = _convert_labels(tensor.keys, mts_module, device)
-    return mts_module.TensorMap(keys, blocks)
+def _current_properties(tensor: mts.TensorMap, name: str) -> mts.TensorMap:
+    base = name.split("/")[0]
+    deprecated = _DEPRECATED_PROPERTIES.get(base)
+    if tensor.property_names != [deprecated]:
+        return tensor
+    return mts.rename_dimension(tensor, "properties", deprecated, base)

@@ -43,7 +43,7 @@ namespace details {
     ///
     /// This is required to prevent callbacks unwinding through the C API.
     template<typename Function, typename ...Args>
-    inline mta_status_t catch_exceptions(Function function, Args ...args) {
+    inline mta_status_t catch_exceptions(Function function, Args ...args) noexcept {
         try {
             function(std::move(args)...);
             return MTA_SUCCESS;
@@ -63,7 +63,7 @@ namespace details {
                 message.c_str(),
                 "C++ exception",
                 exception_ptr,
-                [](void *ptr) { delete static_cast<std::exception_ptr*>(ptr); }
+                [](void *ptr) noexcept { delete static_cast<std::exception_ptr*>(ptr); }
             );
 
             if (status != MTA_SUCCESS) {

@@ -3,7 +3,7 @@
 [ASE](https://ase-lib.org/) integration for metatomic models.
 
 This package allows you to use metatomic models as ASE
-[`Calculator`](https://ase-lib.org/ase/calculators/calculators.html), integrating with any workflow based on ASE.
+[`Calculator`](https://docs.ase-lib.org/ase/calculators/calculators.html), integrating with any workflow based on ASE.
 
 ## Installation
 

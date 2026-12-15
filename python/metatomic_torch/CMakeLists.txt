@@ -90,19 +90,21 @@ else()
             metatomic_torch PROPERTIES INSTALL_RPATH "${metatomic_install_rpath}"
         )
 
-        if (TARGET metatomic-torch-legacy-plugin)
-            # the plugin is installed in libexec/metatomic, one directory deeper
-            # than the libraries
-            set(plugin_install_rpath "${CMAKE_INSTALL_RPATH}")
-            set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../lib")
-            set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../torch/lib")
-            set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../metatensor/lib")
-            set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../metatensor_torch/torch-${Torch_VERSION_MAJOR}.${Torch_VERSION_MINOR}/lib")
-            set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../metatomic/lib")
+        # the plugins are installed in libexec/metatomic, one directory deeper
+        # than the libraries
+        set(plugin_install_rpath "${CMAKE_INSTALL_RPATH}")
+        set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../lib")
+        set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../torch/lib")
+        set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../metatensor/lib")
+        set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../metatensor_torch/torch-${Torch_VERSION_MAJOR}.${Torch_VERSION_MINOR}/lib")
+        set(plugin_install_rpath "${plugin_install_rpath};${rpath_origin}/../../../../metatomic/lib")
 
-            set_target_properties(
-                metatomic-torch-legacy-plugin PROPERTIES INSTALL_RPATH "${plugin_install_rpath}"
-            )
-        endif()
+        foreach(_plugin_ metatomic-legacy-plugin metatomic-torchscript-plugin)
+            if (TARGET ${_plugin_})
+                set_target_properties(
+                    ${_plugin_} PROPERTIES INSTALL_RPATH "${plugin_install_rpath}"
+                )
+            endif()
+        endforeach()
     endif()
 endif()

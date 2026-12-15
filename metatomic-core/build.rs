@@ -62,7 +62,9 @@ fn main() {
  *
  * The callback takes a :c:type:`mta_plugin_t` as an argument and return a
  * :c:type:`mta_status_t`. The code block should return a
- * :c:type:`mta_status_t`, typically the one returned by the callback.
+ * :c:type:`mta_status_t`, typically the one returned by the callback. If
+ * returning a new status, the plugin should call :c:func:`mta_set_last_error`
+ * to set the error message.
  *
  * .. code-block:: c
  *

@@ -113,14 +113,19 @@ the Core execution path itself does not import it.
 deprecated ``SymmetrizedCalculator`` supports both model interfaces. Core
 serialization with ``todict`` requires a model source and does not support an
 input-provider callback.
+The other way around, :py:class:`metatomic_ase.ASEModel` uses any ASE calculator
+as a metatomic model, which can then run in any engine supporting metatomic.
 
 .. _ase-integration-api:
 
 API documentation
 -----------------
 
-.. _calculator: https://ase-lib.org/ase/calculators/calculators.html
+.. _calculator: https://docs.ase-lib.org/ase/calculators/calculators.html
 
 .. autoclass:: metatomic_ase.MetatomicCalculator
     :show-inheritance:
     :members:
+
+.. autoclass:: metatomic_ase.ASEModel
+    :show-inheritance:
