@@ -375,50 +375,17 @@ def test_load(tmp_path, system, as_string):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_device(system, device):
-    model = LegacyModel(harmonic_pairs_model(dtype="float32"))
-
-    energies, positions_gradient, strain_gradient = reference(system)
-
-    system.arrays_backend = "torch"
-    system = system.to(device=device, dtype=torch.float32)
-
-    request = Quantity(
-        name="energy",
-        unit="eV",
-        sample_kind="system",
-        gradients=["positions", "strain"],
-    )
-    (energy,) = execute_model(model, [system], [request], check_consistency=True)
-
-    block = energy.block()
-    assert block.values.device.type == device
-    np.testing.assert_allclose(block.values[0, 0].item(), energies.sum(), rtol=1e-5)
-
-    gradient = block.gradient("positions")
-    assert gradient.values.device.type == device
-    np.testing.assert_allclose(
-        gradient.values[:, :, 0].cpu(), positions_gradient, rtol=1e-5, atol=1e-5
-    )
-
-    gradient = block.gradient("strain")
-    assert gradient.values.device.type == device
-    np.testing.assert_allclose(
-        gradient.values[0, :, :, 0].cpu(), strain_gradient, rtol=1e-5, atol=1e-4
-    )
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_plugin_device(tmp_path, system, device):
-    """
-    With the systems on `device`, the plugin computes the gradients with autograd
-    on this device, and creates the gradients labels on the same device.
-    """
-    metatomic.load_plugin(legacy_plugin_path)
-
-    path = str(tmp_path / "harmonic-pairs.pt")
-    harmonic_pairs_model(dtype="float32").save(path)
-    model = metatomic.load_model(path, plugin_name="legacy")
+@pytest.mark.parametrize("plugin", [False, True])
+def test_device(tmp_path, system, device, plugin):
+    if plugin:
+        # the plugin computes the gradients with autograd on `device`, and
+        # creates the gradients labels on the same device
+        metatomic.load_plugin(legacy_plugin_path)
+        path = str(tmp_path / "harmonic-pairs.pt")
+        harmonic_pairs_model(dtype="float32").save(path)
+        model = metatomic.load_model(path, plugin_name="legacy")
+    else:
+        model = LegacyModel(harmonic_pairs_model(dtype="float32"))
 
     energies, positions_gradient, strain_gradient = reference(system)
 

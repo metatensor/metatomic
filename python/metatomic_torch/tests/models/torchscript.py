@@ -451,8 +451,8 @@ def test_plugin(tmp_path, system):
         metatomic.load_model(other, plugin_name="torchscript")
 
 
-def check_outputs_on_cpu(energy, system):
-    """Check that `energy` is on CPU, and the same as running PairModel on CPU"""
+def check_outputs(energy, system, device):
+    """Check that `energy` is on `device`, and the same as running PairModel on CPU"""
     energy_request = metatomic.Quantity(
         name="energy",
         unit="eV",
@@ -463,15 +463,16 @@ def check_outputs_on_cpu(energy, system):
     (expected,) = execute_model(PairModel(), [system], [energy_request])
     expected_block = expected.block()
 
-    # the values can be numpy arrays or torch tensors
+    # the values can be numpy arrays (always on CPU) or torch tensors
     block = energy.block()
-    assert str(block.values.device) == "cpu"
-    np.testing.assert_allclose(block.values, expected_block.values, rtol=1e-6)
+    values = torch.as_tensor(block.values)
+    assert values.device.type == device
+    np.testing.assert_allclose(values.cpu(), expected_block.values, rtol=1e-6)
     for parameter in ["positions", "strain"]:
-        gradient = block.gradient(parameter)
-        assert str(gradient.values.device) == "cpu"
+        gradient = torch.as_tensor(block.gradient(parameter).values)
+        assert gradient.device.type == device
         np.testing.assert_allclose(
-            gradient.values, expected_block.gradient(parameter).values, rtol=1e-6
+            gradient.cpu(), expected_block.gradient(parameter).values, rtol=1e-6
         )
 
 
@@ -505,7 +506,7 @@ def test_set_options_device(system, device):
         gradients=["positions", "strain"],
     )
     (energy,) = execute_model(model, [system], [energy_request], check_consistency=True)
-    check_outputs_on_cpu(energy, system)
+    check_outputs(energy, system, "cpu")
 
 
 class OptionsModel(PairModel):
@@ -602,44 +603,6 @@ def test_set_options_errors():
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_plugin_systems_on_device(tmp_path, system, device):
-    """
-    With the systems on `device`, the plugin computes the gradients with autograd
-    on this device, and creates the gradients labels on the same device.
-    """
-    metatomic.load_plugin(torchscript_plugin_path)
-
-    path = tmp_path / "model.pt"
-    PairModel().save(path)
-    model = metatomic.load_model(path, plugin_name="torchscript")
-
-    energy_request = metatomic.Quantity(
-        name="energy",
-        unit="eV",
-        sample_kind="system",
-        gradients=["positions", "strain"],
-    )
-    (expected,) = execute_model(model, [system], [energy_request])
-    expected_block = expected.block()
-
-    system.arrays_backend = "torch"
-    system = system.to(device=device)
-    (energy,) = execute_model(model, [system], [energy_request], check_consistency=True)
-
-    block = energy.block()
-    assert block.values.device.type == device
-    np.testing.assert_allclose(block.values.cpu(), expected_block.values, rtol=1e-6)
-    for parameter in ["positions", "strain"]:
-        gradient = block.gradient(parameter)
-        assert gradient.values.device.type == device
-        np.testing.assert_allclose(
-            gradient.values.cpu(),
-            expected_block.gradient(parameter).values,
-            rtol=1e-6,
-        )
-
-
-@pytest.mark.parametrize("device", DEVICES)
 def test_plugin_device(tmp_path, system, device):
     metatomic.load_plugin(torchscript_plugin_path)
 
@@ -659,5 +622,16 @@ def test_plugin_device(tmp_path, system, device):
         sample_kind="system",
         gradients=["positions", "strain"],
     )
-    (energy,) = execute_model(model, [system], [energy_request], check_consistency=True)
-    check_outputs_on_cpu(energy, system)
+
+    (energy,) = execute_model(
+        model, [system], [energy_request], check_consistency=True
+    )
+    # the outputs have the same device as the systems
+    check_outputs(energy, system, "cpu")
+
+    system.arrays_backend = "torch"
+    device_system = system.to(device=device)
+    (energy,) = execute_model(
+        model, [device_system], [energy_request], check_consistency=True
+    )
+    check_outputs(energy, system, device)
