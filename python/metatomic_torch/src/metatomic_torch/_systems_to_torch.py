@@ -2,8 +2,7 @@ from typing import List, Optional, Union
 
 import torch
 
-from metatomic import IntoSystem, unit_conversion_factor
-from metatomic._systems_from import _system_arrays
+from metatomic import IntoSystem, systems_from, unit_conversion_factor
 
 from . import System
 
@@ -57,12 +56,12 @@ def _system_to_torch(
     positions_requires_grad: bool,
     cell_requires_grad: bool,
 ) -> System:
-    types, positions, cell, pbc, length_unit = _system_arrays(system)
+    converted = systems_from(system)
 
     # metatomic_torch.System has no length unit, so always use angstrom
-    factor = unit_conversion_factor(length_unit, "angstrom")
-    positions = positions * factor
-    cell = cell * factor
+    factor = unit_conversion_factor(converted.length_unit, "angstrom")
+    positions = converted.positions * factor
+    cell = converted.cell * factor
 
     if dtype is None:
         # use the torch default instead of the dtype of the numpy arrays
@@ -82,8 +81,8 @@ def _system_to_torch(
         device=device,
     )
 
-    pbc = torch.tensor(pbc, dtype=torch.bool, device=device)
+    pbc = torch.tensor(converted.pbc, dtype=torch.bool, device=device)
 
-    types = torch.tensor(types, dtype=torch.int32, device=device)
+    types = torch.tensor(converted.types, dtype=torch.int32, device=device)
 
     return System(types=types, positions=positions, cell=cell, pbc=pbc)

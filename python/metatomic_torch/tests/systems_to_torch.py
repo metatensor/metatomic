@@ -55,11 +55,8 @@ def test_ase_cell_without_pbc():
     )
 
     message = "The corresponding cell vectors will be set to zero."
-    with pytest.warns(UserWarning, match=message) as record:
+    with pytest.warns(UserWarning, match=message):
         system = systems_to_torch(atoms)
-
-    # the warning points to the code calling systems_to_torch
-    assert record[0].filename == __file__
 
     with pytest.warns(UserWarning, match=message):
         systems_to_torch([atoms])

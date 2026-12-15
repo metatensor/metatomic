@@ -110,7 +110,6 @@ def _system_from(system: IntoSystem, arrays_backend: Optional[str]) -> System:
     )
 
 
-# also used by metatomic_torch.systems_to_torch
 def _system_arrays(system: IntoSystem):
     if HAS_ASE and isinstance(system, ase.Atoms):
         return _ase_arrays(system)
@@ -125,7 +124,7 @@ def _system_arrays(system: IntoSystem):
 def _ase_arrays(system: "ase.Atoms"):
     cell_vectors_are_not_zero = np.any(system.cell != 0, axis=1)
     if np.any(cell_vectors_are_not_zero & ~system.pbc):
-        # point the warning at the code calling systems_from or systems_to_torch
+        # point the warning at the code calling systems_from
         warnings.warn(
             "A conversion to `System` was requested for an `ase.Atoms` object "
             "with one or more non-zero cell vectors but where the corresponding "
