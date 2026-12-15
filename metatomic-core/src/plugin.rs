@@ -1,6 +1,9 @@
+use std::cell::RefCell;
 use std::ffi::CStr;
 use std::path::PathBuf;
 use std::sync::{Mutex, LazyLock};
+
+use parking_lot::ReentrantMutex;
 
 use crate::c_api::{mta_model_t, mta_plugin_t, mta_register_plugin, mta_status_t};
 use crate::{Error, Model};
@@ -13,7 +16,13 @@ use crate::{Error, Model};
 pub const MTA_ABI_VERSION: i32 = 1;
 
 /// The list of registered plugins in the current process.
-static PLUGINS: LazyLock<Mutex<Vec<Plugin>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+///
+/// The lock is re-entrant so that a plugin can load other models while loading
+/// its own (for example in models that wrap other models).
+static PLUGINS: LazyLock<ReentrantMutex<RefCell<Vec<Plugin>>>> = LazyLock::new(
+    || ReentrantMutex::new(RefCell::new(Vec::new()))
+);
+
 /// Keep the loaded libraries alive for the entire process lifetime, to ensure
 /// that the plugin code is not unloaded while it's still in use.
 static LIBRARIES: LazyLock<Mutex<Vec<Library>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -159,7 +168,11 @@ impl Plugin {
 
 /// Register a new plugin in the current process.
 pub fn register_plugin(plugin: Plugin) -> Result<(), Error> {
-    let mut plugins = PLUGINS.lock().expect("plugin registry mutex was poisoned");
+    let registry = PLUGINS.lock();
+    let mut plugins = registry.try_borrow_mut().map_err(|_| Error::InvalidParameter(format!(
+        "can not register plugin '{}' while a the plugin registry is being used in another thread",
+        plugin.name()
+    )))?;
     if plugins.iter().any(|existing| existing.name() == plugin.name()) {
         return Err(Error::InvalidParameter(format!(
             "a plugin named '{}' is already registered",
@@ -228,7 +241,8 @@ pub fn load_model(
     options_json: &CStr,
     plugin_name: Option<&str>,
 ) -> Result<Model, Error> {
-    let plugins = PLUGINS.lock().expect("plugin registry mutex was poisoned");
+    let registry = PLUGINS.lock();
+    let plugins = registry.borrow();
 
     if let Some(plugin_name) = plugin_name {
         for plugin in plugins.iter() {

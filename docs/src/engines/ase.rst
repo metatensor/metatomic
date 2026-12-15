@@ -48,7 +48,7 @@ calculator.
 API documentation
 -----------------
 
-.. _calculator: https://ase-lib.org/ase/calculators/calculators.html
+.. _calculator: https://docs.ase-lib.org/ase/calculators/calculators.html
 
 .. autoclass:: metatomic_ase.MetatomicCalculator
     :show-inheritance:

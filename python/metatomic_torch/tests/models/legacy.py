@@ -1,7 +1,3 @@
-# `metatomic.LegacyModel` is part of metatomic-core, but it wraps metatomic-torch
-# models. The tests are here since the metatomic-core tests in tox run without
-# metatomic-torch installed
-
 import math
 from typing import Dict, List, Optional
 
@@ -13,11 +9,11 @@ import vesin
 from metatensor.torch import Labels, TensorBlock, TensorMap
 
 import metatomic
-from metatomic import LegacyModel, MetatomicError, Quantity, execute_model
+from metatomic import MetatomicError, Quantity, execute_model
 from metatomic.torch import (
     AtomisticModel,
+    LegacyModel,
     LegacyModelCapabilities,
-    ModelEvaluationOptions,
     ModelMetadata,
     ModelOutput,
     PairListOptions,
@@ -26,7 +22,7 @@ from metatomic.torch import (
 )
 from metatomic.torch.utils import legacy_plugin_path
 
-from ._tests_utils import can_use_mps_backend, torchscript_warning
+from .._tests_utils import can_use_mps_backend, torchscript_warning
 
 
 DEVICES = ["cpu"]
@@ -571,20 +567,29 @@ def test_plugin(tmp_path, system):
     model = metatomic.load_model(path, {"device": "cpu"})
     assert model.metadata().name == "harmonic pairs"
 
+    # "cpu" is only added to the supported devices when
+    # an explicit `device` option is requested
+    cuda_only = str(tmp_path / "cuda-only.pt")
+    atomistic = harmonic_pairs_model()
+    atomistic._capabilities.supported_devices = ["cuda"]
+    atomistic.save(cuda_only)
+    model = metatomic.load_model(cuda_only)
+    assert model.capabilities().supported_devices == ["cuda"]
+
     # the model supports "cpu" and "mps"
     message = "failed to find requested device \\(cuda\\)"
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, {"device": "cuda"}, plugin_name="metatomic-torch")
+        metatomic.load_model(path, {"device": "cuda"}, plugin_name="legacy")
 
     message = "unknown option for metatomic-torch models: 'dtype'"
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, {"dtype": "float32"}, plugin_name="metatomic-torch")
+        metatomic.load_model(path, {"dtype": "float32"}, plugin_name="legacy")
 
-    message = "plugin 'metatomic-torch' could not load the model"
+    message = "plugin 'legacy' could not load the model"
     not_a_model = tmp_path / "not-a-model.pt"
     not_a_model.write_text("this is not a TorchScript archive")
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(str(not_a_model), plugin_name="metatomic-torch")
+        metatomic.load_model(str(not_a_model), plugin_name="legacy")
 
     # files exported by another version of metatomic-torch are left to other
     # plugins. `AtomisticModel.save()` always writes a 0.1 version, so this stamps
@@ -596,7 +601,7 @@ def test_plugin(tmp_path, system):
         _extra_files={"metatomic-version": "0.2.0"},
     )
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(newer, plugin_name="metatomic-torch")
+        metatomic.load_model(newer, plugin_name="legacy")
 
     atomistic = harmonic_pairs_model()
     atomistic._capabilities.length_unit = ""
@@ -605,7 +610,7 @@ def test_plugin(tmp_path, system):
         atomistic.save(path)
     message = "this model does not declare a length unit"
     with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, plugin_name="metatomic-torch")
+        metatomic.load_model(path, plugin_name="legacy")
 
 
 class Harmonic(torch.nn.Module):
@@ -737,137 +742,3 @@ def test_explicit_gradients_and_inputs():
         2 * np.einsum("i,ia,ib->ab", masses, positions, positions),
         atol=1e-12,
     )
-
-
-class ModelOutputWrap:
-    def __init__(self):
-        self._c = ModelOutput()
-
-    def get_unit(self) -> str:
-        return self._c.unit
-
-    def set_unit(self, unit: str):
-        self._c.unit = unit
-
-    def get_quantity(self) -> str:
-        return self._c.quantity
-
-    def set_quantity(self, quantity: str):
-        self._c.quantity = quantity
-
-    def get_per_atom(self) -> bool:
-        return self._c.per_atom
-
-    def set_per_atom(self, per_atom: bool):
-        self._c.per_atom = per_atom
-
-    def get_sample_kind(self) -> str:
-        return self._c.sample_kind
-
-    def set_sample_kind(self, sample_kind: str):
-        self._c.sample_kind = sample_kind
-
-    def get_explicit_gradients(self) -> List[str]:
-        return self._c.explicit_gradients
-
-    def set_explicit_gradients(self, explicit_gradients: List[str]):
-        self._c.explicit_gradients = explicit_gradients
-
-
-def test_output():
-    class TestModule(torch.nn.Module):
-        def forward(self, x: ModelOutputWrap) -> ModelOutputWrap:
-            return x
-
-    module = TestModule()
-    module = torch.jit.script(module)
-
-
-class LegacyModelCapabilitiesWrap:
-    def __init__(self):
-        self._c = LegacyModelCapabilities()
-
-    def get_outputs(self) -> Dict[str, ModelOutput]:
-        return self._c.outputs
-
-    def get_output(self, name: str) -> ModelOutput:
-        return self._c.outputs[name]
-
-    def set_output(self, name: str, output: ModelOutput):
-        self._c.outputs[name] = output
-
-    def get_atomic_types(self) -> List[int]:
-        return self._c.atomic_types
-
-    def set_atomic_types(self, atomic_types: List[int]):
-        self._c.atomic_types = atomic_types
-
-    def get_interaction_range(self) -> float:
-        return self._c.interaction_range
-
-    def set_interaction_range(self, interaction_range: float):
-        self._c.interaction_range = interaction_range
-
-    def get_length_unit(self) -> str:
-        return self._c.length_unit
-
-    def set_length_unit(self, unit: str):
-        self._c.length_unit = unit
-
-    def get_supported_devices(self) -> List[str]:
-        return self._c.supported_devices
-
-    def set_supported_devices(self, devices: List[str]):
-        self._c.supported_devices = devices
-
-    def get_dtype(self) -> str:
-        return self._c.dtype
-
-    def set_dtype(self, dtype: str):
-        self._c.dtype = dtype
-
-
-def test_legacy_capabilities():
-    class TestModule(torch.nn.Module):
-        def forward(
-            self, x: LegacyModelCapabilitiesWrap
-        ) -> LegacyModelCapabilitiesWrap:
-            return x
-
-    module = TestModule()
-    module = torch.jit.script(module)
-
-
-class ModelEvaluationOptionsWrap:
-    def __init__(self):
-        self._c = ModelEvaluationOptions()
-
-    def get_length_unit(self) -> str:
-        return self._c.length_unit
-
-    def set_length_unit(self, unit: str):
-        self._c.length_unit = unit
-
-    def get_selected_atoms(self) -> Optional[Labels]:
-        return self._c.selected_atoms
-
-    def set_selected_atoms(self, selected_atoms: Optional[Labels]):
-        self._c.selected_atoms = selected_atoms
-
-    def get_outputs(self) -> Dict[str, ModelOutput]:
-        return self._c.outputs
-
-    def get_output(self, name: str) -> ModelOutput:
-        return self._c.outputs[name]
-
-    def set_output(self, name: str, output: ModelOutput):
-        self._c.outputs[name] = output
-
-
-def test_run_options():
-    class TestModule(torch.nn.Module):
-        def forward(self, x: ModelEvaluationOptionsWrap) -> ModelEvaluationOptionsWrap:
-            return x
-
-    module = TestModule()
-    module = torch.jit.script(module)
