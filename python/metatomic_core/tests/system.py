@@ -297,7 +297,6 @@ def custom_data():
 
 
 def test_system_basics(system):
-    assert system.size == 4
     assert len(system) == 4
     assert system.length_unit == "nm"
     assert system.arrays_backend == "numpy"
@@ -424,7 +423,7 @@ def test_system_ownership(system):
     raw = system.as_mta_system_t()
 
     view = System.unsafe_view_from_ptr(raw)
-    assert view.size == 4
+    assert len(view) == 4
     assert view.arrays_backend is None
 
     message = (
@@ -435,16 +434,16 @@ def test_system_ownership(system):
         view.release()
 
     del view
-    assert system.size == 4
+    assert len(system) == 4
 
     raw = system.release()
     owned = System.unsafe_from_ptr(raw)
-    assert owned.size == 4
+    assert len(owned) == 4
     assert owned.arrays_backend is None
 
     message = "this System has been released and can no longer be used"
     with pytest.raises(ValueError, match=message):
-        system.size
+        len(system)
     assert repr(system) == "System(<released>)"
 
 

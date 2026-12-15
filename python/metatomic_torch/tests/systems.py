@@ -71,7 +71,12 @@ def test_system(types, positions, cell, pbc, neighbors):
     assert torch.all(system.cell == cell)
     assert torch.all(system.pbc == pbc)
 
-    expected = "System with 8 atoms, periodic cell: [12, 0, 0, 0, 12.3, 0, 0, 0, 10]"
+    # types are always stored as 32-bit integers
+    assert types.dtype == torch.int64
+    assert system.types.dtype == torch.int32
+    assert system.to(dtype=torch.float64).types.dtype == torch.int32
+
+    expected = "System(8 atoms, length_unit='angstrom')"
     assert str(system) == expected
     assert repr(system) == expected
 
@@ -80,9 +85,9 @@ def test_system(types, positions, cell, pbc, neighbors):
         positions,
         cell=torch.zeros_like(cell),
         pbc=torch.tensor([False, False, False]),
-        length_unit="angstrom",
+        length_unit="nm",
     )
-    expected = "System with 8 atoms, non periodic"
+    expected = "System(8 atoms, length_unit='nm')"
     assert str(system) == expected
     assert repr(system) == expected
 
