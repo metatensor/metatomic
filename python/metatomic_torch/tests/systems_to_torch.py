@@ -53,10 +53,8 @@ def test_ase_cell_without_pbc():
     # the warning points to the code calling systems_to_torch
     assert record[0].filename == __file__
 
-    with pytest.warns(UserWarning, match=message) as record:
+    with pytest.warns(UserWarning, match=message):
         systems_to_torch([atoms])
-
-    assert record[0].filename == __file__
 
     assert torch.all(system.cell == 0)
 

@@ -25,7 +25,6 @@ except ImportError:
 try:
     import pyscf
     import pyscf.data.elements
-    import pyscf.data.nist
     import pyscf.gto.mole
 
     HAS_PYSCF = True
@@ -57,8 +56,6 @@ class IntoSystem:
     :py:class:`chemfiles.Frame`, :py:class:`pyscf.gto.mole.Mole` and
     :py:class:`pyscf.pbc.gto.cell.Cell`.
 
-    Positions and cell are always converted to Angstrom.
-
     Atomic types are the atomic numbers of the elements. With chemfiles, atom
     types outside the periodic table, such as ``CH4`` or ``OW`` in coarse-grained
     force fields, get ids starting at 120 in the order they are first seen. With
@@ -74,9 +71,9 @@ def systems_from(
     Converts a system or a list of systems from another library into a
     :py:class:`metatomic.System` or a list of such objects.
 
-    The resulting systems use ``"angstrom"`` as their
-    :py:attr:`System.length_unit`, with ``float64`` positions and cell. Use
-    :py:meth:`System.to` to move them to another dtype or device afterwards.
+    The resulting systems have ``float64`` positions and cell, in the length unit
+    of the original library. Use :py:meth:`System.to` to move them to another
+    dtype or device afterwards.
 
     >>> import ase
     >>> from metatomic import systems_from
@@ -96,24 +93,20 @@ def systems_from(
     """
 
     if isinstance(systems, list):
-        # a list comprehension adds a stack frame before python 3.12
-        converted = []
-        for system in systems:
-            converted.append(_system_from(system, arrays_backend))
-        return converted
+        return [_system_from(system, arrays_backend) for system in systems]
     else:
         return _system_from(systems, arrays_backend)
 
 
 def _system_from(system: IntoSystem, arrays_backend: Optional[str]) -> System:
-    types, positions, cell, pbc = _system_arrays(system)
+    types, positions, cell, pbc, length_unit = _system_arrays(system)
 
     return System(
         types=types,
         positions=positions,
         cell=cell,
         pbc=pbc,
-        length_unit="angstrom",
+        length_unit=length_unit,
         arrays_backend=arrays_backend,
     )
 
@@ -149,7 +142,7 @@ def _ase_arrays(system: "ase.Atoms"):
     positions = np.array(system.positions, dtype=np.float64)
     pbc = np.array(system.pbc, dtype=bool)
 
-    return types, positions, cell, pbc
+    return types, positions, cell, pbc, "angstrom"
 
 
 # ids for chemfiles types outside the periodic table, starting at 120
@@ -181,7 +174,7 @@ def _chemfiles_arrays(system: "chemfiles.Frame"):
 
     positions = np.array(system.positions, dtype=np.float64)
 
-    return types, positions, cell, pbc
+    return types, positions, cell, pbc, "angstrom"
 
 
 # copied from pyscf/data/elements.py, where this function is private
@@ -217,19 +210,16 @@ def _pyscf_arrays(system: "pyscf.gto.mole.Mole"):
             # ghost atoms have no nucleus and get the negative atomic number
             types[i] = -types[i]
 
-    # atom_coords() is always in Bohr
-    positions = np.array(system.atom_coords(), dtype=np.float64) * pyscf.data.nist.BOHR
+    # atom_coords and lattice_vectors are always in Bohr
+    positions = np.array(system.atom_coords(), dtype=np.float64)
 
     is_periodic = _PYSCF_CELL_TYPE is not None and isinstance(system, _PYSCF_CELL_TYPE)
     if is_periodic:
-        cell = np.array(system.a, dtype=np.float64)
-        if system.unit[0].lower() != "a":
-            # the cell is stored in the unit given to pyscf
-            cell = cell * pyscf.data.nist.BOHR
+        cell = np.array(system.lattice_vectors(), dtype=np.float64)
         # periodic axes are the non-zero cell vectors, also in lower-dimensional cells
         pbc = np.any(cell != 0, axis=1)
     else:
         cell = np.zeros((3, 3), dtype=np.float64)
         pbc = np.array([False, False, False])
 
-    return types, positions, cell, pbc
+    return types, positions, cell, pbc, "bohr"

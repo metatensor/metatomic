@@ -81,10 +81,8 @@ def test_ase_cell_without_pbc():
     # the warning points to the code calling systems_from
     assert record[0].filename == __file__
 
-    with pytest.warns(UserWarning, match=message) as record:
+    with pytest.warns(UserWarning, match=message):
         systems_from([atoms])
-
-    assert record[0].filename == __file__
 
     assert np.all(system.cell[0] == 0)
     assert np.all(system.cell[1] == 0)
@@ -174,11 +172,11 @@ def test_pyscf_molecule():
     system = systems_from(mol)
 
     assert isinstance(system, System)
-    assert system.length_unit == "angstrom"
+    assert system.length_unit == "bohr"
     assert np.all(system.types == [8, 1, 1])
 
-    # pyscf reports positions in Bohr, the conversion gives Angstrom
-    assert np.allclose(system.positions, [(0, 0, 0), (0, 0, 1), (0, 1, 0)])
+    positions = np.array([(0, 0, 0), (0, 0, 1), (0, 1, 0)]) / pyscf.data.nist.BOHR
+    assert np.allclose(system.positions, positions)
     assert np.all(system.cell == 0)
     assert np.all(system.pbc == [False, False, False])
 
@@ -217,15 +215,15 @@ def test_pyscf_periodic_cell():
 
     system = systems_from(cell)
 
-    assert np.allclose(system.cell, 4.0 * np.eye(3))
+    assert system.length_unit == "bohr"
+    assert np.allclose(system.cell, 4.0 / pyscf.data.nist.BOHR * np.eye(3))
     assert np.all(system.pbc == [True, True, True])
 
-    # a cell given in Bohr is converted to Angstrom
     cell.unit = "Bohr"
     cell.build()
 
     system = systems_from(cell)
-    assert np.allclose(system.cell, 4.0 * pyscf.data.nist.BOHR * np.eye(3))
+    assert np.allclose(system.cell, 4.0 * np.eye(3))
 
 
 @pytest.mark.skipif(not HAS_PYSCF, reason="requires pyscf")

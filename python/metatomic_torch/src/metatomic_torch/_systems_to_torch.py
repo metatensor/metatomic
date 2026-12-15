@@ -2,7 +2,7 @@ from typing import List, Optional, Union
 
 import torch
 
-from metatomic import IntoSystem
+from metatomic import IntoSystem, unit_conversion_factor
 from metatomic._systems_from import _system_arrays
 
 from . import System
@@ -16,7 +16,8 @@ def systems_to_torch(
     cell_requires_grad: bool = False,
 ) -> Union[System, List[System]]:
     """Converts a system or a list of systems into a
-    :py:class:`metatomic_torch.System` or a list of such objects.
+    :py:class:`metatomic_torch.System` or a list of such objects. Positions and
+    cell are converted to Angstrom.
 
     .. seealso::
 
@@ -37,15 +38,12 @@ def systems_to_torch(
     """
 
     if isinstance(systems, list):
-        # a list comprehension adds a stack frame before python 3.12
-        converted = []
-        for system in systems:
-            converted.append(
-                _system_to_torch(
-                    system, dtype, device, positions_requires_grad, cell_requires_grad
-                )
+        return [
+            _system_to_torch(
+                system, dtype, device, positions_requires_grad, cell_requires_grad
             )
-        return converted
+            for system in systems
+        ]
     else:
         return _system_to_torch(
             systems, dtype, device, positions_requires_grad, cell_requires_grad
@@ -59,7 +57,12 @@ def _system_to_torch(
     positions_requires_grad: bool,
     cell_requires_grad: bool,
 ) -> System:
-    types, positions, cell, pbc = _system_arrays(system)
+    types, positions, cell, pbc, length_unit = _system_arrays(system)
+
+    # metatomic_torch.System has no length unit, so always use angstrom
+    factor = unit_conversion_factor(length_unit, "angstrom")
+    positions = positions * factor
+    cell = cell * factor
 
     if dtype is None:
         # use the torch default instead of the dtype of the numpy arrays
