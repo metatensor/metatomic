@@ -5,9 +5,8 @@ import os
 from collections import namedtuple
 from typing import Dict
 
-import metatensor_torch as mts
-import torch
-from metatensor_torch import Labels, TensorMap
+import metatensor
+import numpy as np
 
 
 Input = namedtuple(
@@ -34,8 +33,8 @@ def load_input(reference: str) -> Input:
 
     selected_atoms = data.get("selected_atoms")
     if selected_atoms is not None:
-        selected_atoms = Labels(
-            ["system", "atom"], torch.tensor(selected_atoms, dtype=torch.int32)
+        selected_atoms = metatensor.Labels(
+            ["system", "atom"], np.array(selected_atoms, dtype=np.int32)
         )
 
     return Input(
@@ -49,11 +48,13 @@ def load_input(reference: str) -> Input:
     )
 
 
-def load_expected(input: Input) -> Dict[str, TensorMap]:
+def load_expected(input: Input) -> Dict[str, metatensor.TensorMap]:
     """Read the reference outputs stored next to the given input."""
     expected = {}
     for name, output in input.outputs.items():
-        expected[name] = mts.load(os.path.join(input.directory, output["reference"]))
+        expected[name] = metatensor.load(
+            os.path.join(input.directory, output["reference"])
+        )
 
     return expected
 
