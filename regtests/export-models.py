@@ -121,7 +121,13 @@ PRELUDE = f"""
 import datetime as _datetime
 import types as _types
 
-import metatomic_torch._legacy._model as _model
+try:
+    # the models are built with a released metatomic-torch, where AtomisticModel
+    # lives in `metatomic.torch.model`
+    import metatomic.torch.model as _model
+except ImportError:
+    # and in `metatomic_torch._legacy._model` from metatomic-torch 0.2 onwards
+    import metatomic_torch._legacy._model as _model
 
 
 _FROZEN = _datetime.datetime.fromisoformat({FROZEN_DATE!r})
@@ -133,7 +139,7 @@ class _FrozenDatetime(_datetime.datetime):
         return _FROZEN if tz is None else _FROZEN.astimezone(tz)
 
 
-# `metatomic_torch._legacy._model` does `import datetime` and then
+# both modules do `import datetime` and then
 # `datetime.datetime.now(...)`, so replacing the module it sees is enough to freeze
 # the date it records.
 _model.datetime = _types.SimpleNamespace(

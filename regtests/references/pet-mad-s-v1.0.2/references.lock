@@ -1,7 +1,7 @@
 {
   "input_sha256": "bdae7858b7cff00c73685a26b83ef2ebf8f6fc2babf75ebc69d8c8910f74d9ed",
   "references_sha256": {
-    "energy.mts": "7ba198261c5f15a350372acc6b4344d7ce26595617937775996e1657547a01ff",
+    "energy.mts": "1800c20d836fb4d2f92b3ae5c200ddb9d85fc10f113e04b92c7f1c21be9a23b9",
     "feature.mts": "99eba0b0092f64caa4414f42510ca01af3a1ce1975e0f4726534b8eba485d84f"
   },
   "python": "3.14",

@@ -16,6 +16,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Removed
 -->
 
+### Added
+
+- `ASEModel` uses any ASE calculator as a metatomic model
+
 ## [Version 0.1.5](https://github.com/metatensor/metatomic/releases/tag/metatomic-ase-v0.1.5) - 2026-12-01
 
 ### Fixed

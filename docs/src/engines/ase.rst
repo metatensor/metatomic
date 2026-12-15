@@ -43,6 +43,9 @@ forces, and stresses with non-equivariant architectures, wrap the model with
 :py:meth:`metatomic.torch.o3.SymmetrizedModel.wrap` before passing it to the
 calculator.
 
+The other way around, :py:class:`metatomic_ase.ASEModel` uses any ASE calculator
+as a metatomic model, which can then run in any engine supporting metatomic.
+
 .. _ase-integration-api:
 
 API documentation
@@ -53,3 +56,6 @@ API documentation
 .. autoclass:: metatomic_ase.MetatomicCalculator
     :show-inheritance:
     :members:
+
+.. autoclass:: metatomic_ase.ASEModel
+    :show-inheritance:

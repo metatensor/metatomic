@@ -31,9 +31,9 @@ def load_model(
     Load a model from ``load_from`` with the given ``options``.
 
     If ``plugin_name`` is ``None``, metatomic will try to determine the correct plugin
-    to use by checking the ``load_from`` parameter. If we can not determine the correct
-    plugin, we then try to load the model with each registered plugin until one
-    succeeds.
+    to use by checking the ``load_from`` parameter, and load the corresponding plugin
+    automatically if needed (see :ref:`plugin-autoload`). If the plugin can not be
+    determined, we try to load the model with all registered plugins.
 
     If ``plugin_name`` is given, then we only try to load the model with the specified
     plugin, and raise an error if the plugin can not load the model.

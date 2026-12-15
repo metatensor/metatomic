@@ -13,7 +13,7 @@ extensions = [
 HERE = os.path.dirname(__file__)
 ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
 
-EXAMPLES = ["c", "torch", "jax", "ase", "torchsim"]
+EXAMPLES = ["c", "python", "torch", "jax", "ase", "torchsim"]
 
 try:
     # JaxModel needs a metatensor-core which can store JAX arrays and use TensorMap
