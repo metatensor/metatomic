@@ -37,8 +37,8 @@ import metatomic
 metatomic.load_plugin(metatomic.testing.plugin_path("lj"))
 
 model = metatomic.load_model(
-    "metatomic-lj-model",
-    {
+    load_from="metatomic-lj-model",
+    options={
         "sigma": "3.405",
         "epsilon": "0.997",
         "cutoff": "7.0",
@@ -51,10 +51,19 @@ model = metatomic.load_model(
 # %%
 #
 # The :py:class:`metatomic.ModelCapabilities` describe what the model can compute
-# and what it needs from the engine. Here we only check that the model uses
-# ``float64``, the type of our positions and cell.
+# and what it needs from the engine. Here we check that the model uses ``float64``,
+# the type of our positions and cell, and that it computes the energy of each
+# system with its gradient with respect to the positions, which gives the forces.
 
-assert model.capabilities().dtype == "float64"
+capabilities = model.capabilities()
+assert capabilities.dtype == "float64"
+
+assert any(
+    output.name == "energy"
+    and output.sample_kind == "system"
+    and "positions" in output.gradients
+    for output in capabilities.outputs
+)
 
 # %%
 #
@@ -96,7 +105,7 @@ assert model.requested_inputs(requested_outputs) == []
 pair_lists = model.requested_pair_lists(requested_outputs)
 
 cutoff_conversion = metatomic.unit_conversion_factor(
-    model.capabilities().length_unit, "Angstrom"
+    capabilities.length_unit, "Angstrom"
 )
 
 # %%
