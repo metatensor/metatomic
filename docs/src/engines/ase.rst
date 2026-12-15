@@ -109,8 +109,7 @@ heat-flux wrappers, and neighbor implementations are preserved. Set
 The default package dependencies retain Torch for installation compatibility;
 the Core execution path itself does not import it.
 
-``compute_energy`` preserves single-system and batch return formats, and the
-deprecated ``SymmetrizedCalculator`` supports both model interfaces. Core
+``compute_energy`` preserves single-system and batch return formats. Core
 serialization with ``todict`` requires a model source and does not support an
 input-provider callback.
 The other way around, :py:class:`metatomic_ase.ASEModel` uses any ASE calculator

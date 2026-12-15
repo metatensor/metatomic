@@ -20,6 +20,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `ASEModel` uses any ASE calculator as a metatomic model
 
+### Removed
+
+- `SymmetrizedCalculator`, deprecated in 0.1.5. Wrap the model with
+  `metatomic.torch.o3.SymmetrizedModel.wrap` and use `MetatomicCalculator`
+  instead.
+
 ## [Version 0.1.5](https://github.com/metatensor/metatomic/releases/tag/metatomic-ase-v0.1.5) - 2026-12-01
 
 ### Fixed

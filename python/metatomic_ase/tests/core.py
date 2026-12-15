@@ -13,7 +13,7 @@ from metatensor import Labels, TensorBlock, TensorMap
 
 from metatomic import ModelCapabilities, ModelMetadata, NumpyModel, Quantity
 from metatomic.testing import LennardJonesModel
-from metatomic_ase import MetatomicCalculator, SymmetrizedCalculator
+from metatomic_ase import MetatomicCalculator
 
 
 @pytest.fixture
@@ -318,14 +318,8 @@ def test_torch_autograd(atoms):
     np.testing.assert_allclose(atoms.get_stress(voigt=False), expected)
 
 
-def test_symmetry_and_nonperiodic(atoms):
+def test_nonperiodic(atoms):
     base = calculator()
-    expected = base.compute_energy(atoms, True)
-    message = "SymmetrizedCalculator is deprecated"
-    with pytest.warns(DeprecationWarning, match=message):
-        atoms.calc = SymmetrizedCalculator(base, l_max=0, include_inversion=True)
-    assert atoms.get_potential_energy() == pytest.approx(expected["energy"])
-    np.testing.assert_allclose(atoms.get_forces(), expected["forces"], atol=1e-12)
     atoms.pbc = False
     atoms.cell = np.zeros((3, 3))
     atoms.calc = base
