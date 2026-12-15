@@ -9,6 +9,7 @@
 // Lennard-Jones plugin distributed with metatomic, but the same code works
 // with any other plugin and model.
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -32,8 +33,8 @@
 // data, the :ref:`C tutorial <c-tutorial-create-system>` shows how to create
 // DLPack tensors pointing directly to the engine's own memory instead. Engines
 // storing their data in Kokkos views can use ``metatensor::KokkosDataArray``
-// from ``metatensor/kokkos.hpp``, which wraps a view without copying it, also
-// on GPUs.
+// from ``metatensor/kokkos.hpp``, which wraps a view without copying it,
+// including on GPUs.
 //
 // .. _DLPack: https://dmlc.github.io/dlpack/latest/
 
@@ -108,11 +109,32 @@ std::cout << model.metadata().print() << std::endl;
 // %%
 //
 // The :cpp:class:`metatomic::ModelCapabilities` describe what the model can
-// compute and what it needs from the engine. Here we only check that the model
-// uses ``float64``, the type of our positions and cell.
+// compute and what it needs from the engine. Here we check that the model uses
+// ``float64``, the type of our positions and cell, and that it computes the
+// energy of each system with its gradient with respect to the positions, which
+// gives the forces.
 
 auto capabilities = model.capabilities();
 assert(capabilities.dtype() == metatomic::ModelCapabilities::DType::Float64);
+
+auto has_energy = false;
+for (const auto& output: capabilities.outputs()) {
+    const auto& gradients = output.gradients();
+    auto has_positions_gradient = std::find(
+        gradients.begin(),
+        gradients.end(),
+        metatomic::Gradients::Positions
+    ) != gradients.end();
+
+    if (output.name() == "energy" &&
+        output.sample_kind() == metatomic::SampleKind::System &&
+        has_positions_gradient
+    ) {
+        has_energy = true;
+    }
+}
+
+assert(has_energy);
 
 // %%
 //
@@ -157,8 +179,8 @@ assert(requested_inputs.empty());
 // :cpp:class:`metatomic::System`. Here we use a small cluster of four argon
 // atoms, with positions in Angstrom. The cluster is not periodic, so the cell
 // is filled with zeros and the periodic boundary conditions are all
-// ``false``. The atomic types are integers chosen by the model, this one was
-// loaded with ``"atomic_type": "18"``.
+// ``false``. The atomic types are integers whose meaning is decided by the
+// model, this one was loaded with ``"atomic_type": "18"``.
 
 const size_t n_atoms = 4;
 
