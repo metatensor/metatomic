@@ -182,6 +182,7 @@ def test_neighbors_autograd(device):
             positions,
             cell,
             pbc=torch.tensor([True, True, True], device=positions.device),
+            length_unit="angstrom",
         )
         neighbors = compute_neighbors_with_vesin(system, options)
         register_autograd_neighbors(system, neighbors, check_consistency=True)
@@ -215,6 +216,7 @@ def test_neighbor_autograd_errors():
         positions,
         cell,
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
     neighbors = synthetic_neighbors(system)
     register_autograd_neighbors(system, neighbors, check_consistency=True)
@@ -224,6 +226,7 @@ def test_neighbor_autograd_errors():
         positions,
         cell,
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
     message = (
         "`neighbors` is already part of a computational graph, "
@@ -243,6 +246,7 @@ def test_neighbor_autograd_errors():
         positions,
         cell,
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
     neighbors = synthetic_neighbors(system)
     neighbors.values[:] *= 3
@@ -255,6 +259,7 @@ def test_neighbor_autograd_errors():
         positions,
         cell,
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
     neighbors = neighbors.to(torch.float32)
     message = (
@@ -272,6 +277,7 @@ def test_neighbor_autograd_errors():
         positions.to(torch.device("meta")),
         cell.to(torch.device("meta")),
         pbc=torch.tensor([True, True, True]).to(torch.device("meta")),
+        length_unit="angstrom",
     )
     with pytest.raises(ValueError, match=message):
         register_autograd_neighbors(system, neighbors, check_consistency=True)

@@ -728,7 +728,13 @@ def _system_to_torch(system: metatomic.System) -> System:
         f"metatomic.torch.System, got arrays_backend={system.arrays_backend!r}"
     )
 
-    result = System(system.types, system.positions, system.cell, system.pbc)
+    result = System(
+        system.types,
+        system.positions,
+        system.cell,
+        system.pbc,
+        system.length_unit,
+    )
 
     for options in system.known_pairs():
         pairs = convert_block(system.pairs(options), mts.torch)

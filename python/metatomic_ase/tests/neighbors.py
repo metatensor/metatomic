@@ -36,6 +36,7 @@ def _read_neighbor_check(path):
         positions=positions,
         cell=torch.tensor(data["system"]["cell"], dtype=dtype),
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
 
     options = NeighborListOptions(
@@ -126,7 +127,7 @@ def test_mixed_pbc_on_cuda():
     types, positions, cell, pbc = _ase_to_torch_data(
         atoms, dtype=torch.float64, device="cuda"
     )
-    system = System(types, positions, cell, pbc)
+    system = System(types, positions, cell, pbc, length_unit="angstrom")
     options = NeighborListOptions(cutoff=cutoff, full_list=True, strict=True)
 
     AllNeighborsCalculator([options]).compute([system])

@@ -346,4 +346,10 @@ def _make_system(
 
     types_t = torch.tensor(types, dtype=torch.int32, device=device)
 
-    return System(positions=positions_t, cell=cell_t, types=types_t, pbc=pbc_t)
+    return System(
+        positions=positions_t,
+        cell=cell_t,
+        types=types_t,
+        pbc=pbc_t,
+        length_unit="angstrom",
+    )

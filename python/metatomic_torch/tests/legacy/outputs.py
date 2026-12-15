@@ -103,6 +103,7 @@ def system():
         positions=torch.tensor([[1, 1, 1], [2, 2, 2], [3, 3, 3]], dtype=torch.float64),
         cell=torch.zeros([3, 3], dtype=torch.float64),
         pbc=torch.tensor([False, False, False]),
+        length_unit="angstrom",
     )
 
 

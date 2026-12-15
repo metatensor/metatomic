@@ -239,7 +239,7 @@ std::vector<torch::Tensor> NeighborsAutograd::backward(
     if (cell.requires_grad()) {
         auto cell_shifts = samples.index({
             torch::indexing::Slice(),
-            torch::indexing::Slice(2, 5)
+            torch::indexing::Slice(2, 5),
         }).to(cell.scalar_type());
         cell_grad = cell_shifts.t().matmul(distances_grad.squeeze(-1));
     }
@@ -281,7 +281,7 @@ void metatomic_torch::register_autograd_neighbors(
         }
 
         auto expected_names = std::vector<std::string>{
-            "first_atom", "second_atom", "cell_shift_a", "cell_shift_b", "cell_shift_c"
+            "first_atom", "second_atom", "cell_shift_a", "cell_shift_b", "cell_shift_c",
         };
         if (neighbors->samples()->names() != expected_names) {
             C10_THROW_ERROR(ValueError,
