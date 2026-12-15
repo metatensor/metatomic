@@ -6,6 +6,7 @@ not depend on the code being tested.
 
 from typing import Dict, List
 
+import metatensor_torch as mts
 import torch
 from metatensor_torch import Labels, TensorBlock, TensorMap
 from vesin.metatomic import neighbor_lists_for_model
@@ -23,6 +24,11 @@ from .models import model_path
 
 
 STR_TO_DTYPE = {"float32": torch.float32, "float64": torch.float64}
+
+# The released metatomic-torch keeps the deprecated name of the properties of these
+# outputs, while the current one names them after the output. The references use the
+# current name.
+DEPRECATED_PROPERTIES = {"non_conservative_force": "non_conservative_forces"}
 
 
 def load_model(reference: str) -> AtomisticModel:
@@ -151,12 +157,15 @@ def _gradient_block(
     per-sample gradient ``values``.
     """
     if name == "positions":
+        # each system has a single sample, so the sample and system indexes are the same
         samples = []
         for sample, gradient in enumerate(values):
             for atom in range(gradient.shape[0]):
-                samples.append([sample, atom])
+                samples.append([sample, sample, atom])
 
-        samples = Labels(["sample", "atom"], torch.tensor(samples, dtype=torch.int32))
+        samples = Labels(
+            ["sample", "system", "atom"], torch.tensor(samples, dtype=torch.int32)
+        )
     else:
         assert name == "strain"
         samples = Labels(
@@ -292,6 +301,18 @@ def _detach(tensor: TensorMap) -> TensorMap:
     return TensorMap(tensor.keys, blocks)
 
 
+def _current_properties(tensor: TensorMap, name: str) -> TensorMap:
+    """
+    Rename the properties of the ``name`` output from their deprecated name to the
+    current one, if the model used the deprecated name.
+    """
+    deprecated = DEPRECATED_PROPERTIES.get(name)
+    if tensor.property_names != [deprecated]:
+        return tensor
+
+    return mts.rename_dimension(tensor, "properties", deprecated, name)
+
+
 def run_model(model: AtomisticModel, input: Input) -> Dict[str, TensorMap]:
     capabilities = model.capabilities()
     dtype = STR_TO_DTYPE[capabilities.dtype]
@@ -334,5 +355,7 @@ def run_model(model: AtomisticModel, input: Input) -> Dict[str, TensorMap]:
             )
         else:
             results[name] = _detach(outputs[name])
+
+        results[name] = _current_properties(results[name], name)
 
     return results
