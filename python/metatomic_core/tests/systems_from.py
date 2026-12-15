@@ -225,6 +225,15 @@ def test_pyscf_periodic_cell():
     system = systems_from(cell)
     assert np.allclose(system.cell, 4.0 * np.eye(3))
 
+    # a slab is periodic along the first two vectors, the third one is vacuum
+    cell.a = np.diag([4.0, 4.0, 30.0])
+    cell.dimension = 2
+    cell.build()
+
+    system = systems_from(cell)
+    assert np.all(system.pbc == [True, True, False])
+    assert np.allclose(system.cell, np.diag([4.0, 4.0, 0.0]))
+
 
 @pytest.mark.skipif(not HAS_PYSCF, reason="requires pyscf")
 def test_pyscf_pseudopotential_types():

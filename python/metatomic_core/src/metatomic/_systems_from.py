@@ -216,8 +216,10 @@ def _pyscf_arrays(system: "pyscf.gto.mole.Mole"):
     is_periodic = _PYSCF_CELL_TYPE is not None and isinstance(system, _PYSCF_CELL_TYPE)
     if is_periodic:
         cell = np.array(system.lattice_vectors(), dtype=np.float64)
-        # periodic axes are the non-zero cell vectors, also in lower-dimensional cells
-        pbc = np.any(cell != 0, axis=1)
+
+        # only the first dimension vectors are periodic, the others set the vacuum
+        pbc = np.arange(3) < system.dimension
+        cell[~pbc] = 0.0
     else:
         cell = np.zeros((3, 3), dtype=np.float64)
         pbc = np.array([False, False, False])
