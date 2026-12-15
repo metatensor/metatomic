@@ -8,6 +8,14 @@ from metatomic_torch import systems_to_torch
 from ._tests_utils import can_use_mps_backend
 
 
+try:
+    import pyscf.pbc.gto
+
+    HAS_PYSCF = True
+except ImportError:
+    HAS_PYSCF = False
+
+
 def test_ase_to_torch():
     atoms = ase.Atoms(
         "CO",
@@ -96,3 +104,20 @@ def test_dtype_device_and_gradients():
 
     system = systems_to_torch(atoms)
     assert system.positions.dtype == torch.get_default_dtype()
+
+
+@pytest.mark.skipif(not HAS_PYSCF, reason="requires pyscf")
+def test_pyscf_to_angstrom():
+    cell = pyscf.pbc.gto.Cell(verbose=0)
+    cell.atom = "He 1 1 1"
+    cell.a = np.eye(3) * 4.0
+    cell.basis = "sto-3g"
+    cell.unit = "Angstrom"
+    cell.build()
+
+    # pyscf works in Bohr, systems_to_torch converts back to Angstrom
+    system = systems_to_torch(cell, dtype=torch.float64)
+
+    expected_positions = torch.tensor([[1.0, 1.0, 1.0]], dtype=torch.float64)
+    assert torch.allclose(system.positions, expected_positions)
+    assert torch.allclose(system.cell, 4.0 * torch.eye(3, dtype=torch.float64))

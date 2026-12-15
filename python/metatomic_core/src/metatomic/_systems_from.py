@@ -51,10 +51,9 @@ class IntoSystem:
     :py:class:`metatomic_torch.System` with
     :py:func:`metatomic_torch.systems_to_torch`.
 
-    This is an abstract class that is used to indicate a class whose objects can be
-    converted into a system. The supported types are :py:class:`ase.Atoms`,
-    :py:class:`chemfiles.Frame`, :py:class:`pyscf.gto.mole.Mole` and
-    :py:class:`pyscf.pbc.gto.cell.Cell`.
+    This class is only used in type annotations. The supported types are
+    :py:class:`ase.Atoms`, :py:class:`chemfiles.Frame`,
+    :py:class:`pyscf.gto.mole.Mole` and :py:class:`pyscf.pbc.gto.cell.Cell`.
 
     Atomic types are the atomic numbers of the elements. With chemfiles, atom
     types outside the periodic table, such as ``CH4`` or ``OW`` in coarse-grained
@@ -125,7 +124,7 @@ def _system_arrays(system: IntoSystem):
 
 def _ase_arrays(system: "ase.Atoms"):
     cell_vectors_are_not_zero = np.any(system.cell != 0, axis=1)
-    if not np.all(cell_vectors_are_not_zero == system.pbc):
+    if np.any(cell_vectors_are_not_zero & ~system.pbc):
         # point the warning at the code calling systems_from or systems_to_torch
         warnings.warn(
             "A conversion to `System` was requested for an `ase.Atoms` object "

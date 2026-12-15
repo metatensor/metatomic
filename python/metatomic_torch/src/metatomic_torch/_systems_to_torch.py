@@ -24,14 +24,14 @@ def systems_to_torch(
         :py:func:`metatomic.systems_from` does the same conversion for
         :py:class:`metatomic.System`.
 
-    :param: systems: The system or list of systems to convert.
-    :param: dtype: The dtype of the output tensors. If ``None``, the default dtype is
+    :param systems: The system or list of systems to convert.
+    :param dtype: The dtype of the output tensors. If ``None``, the default dtype is
         used.
-    :param: device: The device of the output tensors. If ``None``, the default device is
+    :param device: The device of the output tensors. If ``None``, the default device is
         used.
-    :param: positions_requires_grad: Whether the positions tensors of the outputs should
+    :param positions_requires_grad: Whether the positions tensors of the outputs should
         require gradients.
-    :param: cell_requires_grad: Whether the cell tensors of the outputs should require
+    :param cell_requires_grad: Whether the cell tensors of the outputs should require
         gradients.
 
     :return: The converted system or list of systems.

@@ -1,3 +1,5 @@
+import warnings
+
 import ase
 import chemfiles
 import numpy as np
@@ -87,6 +89,14 @@ def test_ase_cell_without_pbc():
     assert np.all(system.cell[0] == 0)
     assert np.all(system.cell[1] == 0)
     assert np.all(system.cell[2] == [0, 0, 4])
+
+    # a zero cell vector on a periodic axis is not what the warning describes
+    atoms.cell = np.diag([4.0, 4.0, 0.0])
+    atoms.pbc = [True, True, True]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        systems_from(atoms)
 
 
 def test_torch_backend():
