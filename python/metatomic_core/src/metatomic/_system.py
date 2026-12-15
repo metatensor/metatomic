@@ -603,10 +603,6 @@ class System:
             self._lib.mta_system_free(self._ptr)
 
     def __len__(self) -> int:
-        return self.size
-
-    @property
-    def size(self) -> int:
         """Number of atoms in this system."""
         size = c_uintptr_t()
         self._lib.mta_system_size(self.as_mta_system_t(), ctypes.byref(size))
@@ -963,4 +959,5 @@ class System:
     def __repr__(self) -> str:
         if not getattr(self, "_ptr", None):
             return "System(<released>)"
-        return f"System({self.size} atoms, length_unit={self.length_unit!r})"
+
+        return f"System({len(self)} atoms, length_unit={self.length_unit!r})"
