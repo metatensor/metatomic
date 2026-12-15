@@ -324,12 +324,6 @@ def run_model(model: AtomisticModel, input: Input) -> Dict[str, TensorMap]:
 
     _add_model_inputs(input, model, systems, dtype)
 
-    selected_atoms = input.selected_atoms
-    if selected_atoms is not None:
-        selected_atoms = Labels(
-            selected_atoms.names, torch.tensor(selected_atoms.values)
-        )
-
     options = ModelEvaluationOptions(
         length_unit=input.length_unit,
         outputs={
@@ -340,7 +334,7 @@ def run_model(model: AtomisticModel, input: Input) -> Dict[str, TensorMap]:
             )
             for name, output in input.outputs.items()
         },
-        selected_atoms=selected_atoms,
+        selected_atoms=input.selected_atoms,
     )
 
     outputs = model(systems=systems, options=options, check_consistency=True)
