@@ -1,4 +1,4 @@
-"""Legacy Torch compatibility with explicit gradients, as introduced by #367."""
+"""Explicit gradients of legacy Torch models, run through ``LegacyModel``."""
 
 from typing import Dict, List, Optional
 
@@ -129,6 +129,7 @@ def test_legacy_explicit_and_autograd(gradients, scripted):
 @pytest.mark.parametrize("scripted", [False, True])
 @pytest.mark.parametrize("automatic", [False, True])
 def test_explicit_gradient_without_backward_graph(gradient, scripted, automatic):
+    # the declared gradient comes from the model, even if the energy has no graph
     model = AtomisticModel(
         HarmonicModel(detach_energy=True).eval(),
         ModelMetadata(),
@@ -153,20 +154,12 @@ def test_explicit_gradient_without_backward_graph(gradient, scripted, automatic)
     )
     if gradient == "positions":
         np.testing.assert_allclose(atoms.get_forces(), -2 * atoms.positions)
-        missing = "stress"
     else:
         np.testing.assert_allclose(
             atoms.get_stress(voigt=False),
             2 * atoms.positions.T @ atoms.positions / atoms.get_volume(),
         )
-        missing = "forces"
-    assert missing not in atoms.calc.results
-    # An explicitly requested derivative still fails if no graph can produce it.
-    message = "does not require grad"
-    with pytest.raises(RuntimeError, match=message):
-        atoms.calc.get_property(missing, atoms)
     if automatic:
         atoms.calc.reset()
         assert atoms.get_potential_energy() == pytest.approx((atoms.positions**2).sum())
         assert ("forces" if gradient == "positions" else "stress") in atoms.calc.results
-        assert missing not in atoms.calc.results

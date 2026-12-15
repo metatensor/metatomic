@@ -395,7 +395,7 @@ def test_request_dependent_pair_lists(atoms):
 
 def test_uncertainty_and_energy_only(atoms):
     atoms.calc = MetatomicCalculator(lj(), uncertainty_threshold=0.001)
-    message = "energy uncertainties exceed"
+    message = "energy uncertainties are larger than the threshold"
     with pytest.warns(UserWarning, match=message):
         atoms.get_potential_energy()
     atoms.calc = calculator(do_gradients_with_energy=False)
@@ -613,6 +613,7 @@ def test_input_provider_result_is_reusable(atoms):
 def test_legacy_subclass(atoms):
     pytest.importorskip("torch")
     import metatomic_lj_test
+    import metatomic_torch
 
     class CustomCalculator(MetatomicCalculator):
         def __init__(self, model, **kwargs):
@@ -631,7 +632,8 @@ def test_legacy_subclass(atoms):
     atoms.calc = CustomCalculator(model, uncertainty_threshold=None)
     assert atoms.calc.was_initialized
     assert isinstance(atoms.calc, CustomCalculator)
-    assert atoms.calc.model() is model
+    # AtomisticModel instances are wrapped to run through the Core API
+    assert isinstance(atoms.calc.model(), metatomic_torch.LegacyModel)
     assert atoms.calc.name == "metatomiccalculator"
     assert atoms.get_potential_energy() == pytest.approx(
         calculator().compute_energy(atoms)["energy"]
@@ -676,7 +678,13 @@ def test_copy_and_custom_constructor(atoms, legacy, subclass):
     cloned = copy.copy(calc)
     assert cloned is not calc
     assert type(cloned) is type(calc)
-    assert cloned.model() is model
+    if legacy:
+        import metatomic_torch
+
+        assert isinstance(cloned.model(), metatomic_torch.LegacyModel)
+        assert cloned.model() is calc.model()
+    else:
+        assert cloned.model() is model
     expected = calculator().compute_energy(atoms)["energy"] + int(subclass)
     assert cloned.compute_energy(atoms)["energy"] == pytest.approx(expected)
 

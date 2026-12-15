@@ -11,7 +11,6 @@ from setuptools.command.sdist import sdist
 
 ROOT = pathlib.Path(__file__).parent.resolve()
 METATOMIC_CORE = (ROOT / ".." / "metatomic_core").resolve()
-METATOMIC_TORCH = (ROOT / ".." / "metatomic_torch").resolve()
 
 METATOMIC_ASE_VERSION = "0.1.5"
 
@@ -130,14 +129,12 @@ if __name__ == "__main__":
     # when packaging a sdist for release, we should never use local dependencies
     METATOMIC_NO_LOCAL_DEPS = os.environ.get("METATOMIC_NO_LOCAL_DEPS", "0") == "1"
 
-    if not METATOMIC_NO_LOCAL_DEPS and METATOMIC_TORCH.exists():
+    if not METATOMIC_NO_LOCAL_DEPS and METATOMIC_CORE.exists():
         # we are building from a git checkout or full repo archive
         install_requires.append(f"metatomic-core @ {METATOMIC_CORE.as_uri()}")
-        install_requires.append(f"metatomic-torch @ {METATOMIC_TORCH.as_uri()}")
     else:
         # we are building from a sdist/installing from a wheel
         install_requires.append("metatomic-core >=0.1.0,<0.2")
-        install_requires.append("metatomic-torch >=0.1.20,<0.2")
 
     with open(ROOT / "AUTHORS") as fd:
         authors = fd.read().splitlines()

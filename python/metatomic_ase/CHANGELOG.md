@@ -19,8 +19,30 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `ASEModel` uses any ASE calculator as a metatomic model
+- `MetatomicCalculator` runs any `metatomic.BaseModel` (e.g. `NumpyModel`,
+  `TorchModel`) through `metatomic.execute_model`, and loads model files with
+  `metatomic.load_model`. New `plugin_name`, `model_options` and
+  `input_provider` options.
+
+### Changed
+
+- metatomic-ase no longer depends on metatomic-torch or torch.
+  `MetatomicCalculator` runs `.pt` files through the legacy plugin, and wraps
+  `metatomic.torch.AtomisticModel` objects in `metatomic.torch.LegacyModel`;
+  both need metatomic-torch installed.
+- `run_model` and `additional_outputs` take `metatomic.Quantity` instead of
+  `ModelOutput`, and return `metatensor.TensorMap` instead of
+  `metatensor.torch.TensorMap`. `selected_atoms` is a `metatensor.Labels`.
+- `MetatomicCalculator.model()` returns the `metatomic.BaseModel` that runs the
+  calculations, i.e. the `LegacyModel` wrapping an `AtomisticModel`.
+- `check_state` reports a changed input under its quantity name (e.g.
+  `spin_multiplicity`) instead of the `atoms.info` key.
+- Neighbor lists are always computed on CPU with vesin, then moved to the
+  model device.
 
 ### Removed
+
+- The `nvalchemi-toolkit-ops` backend for neighbor lists on GPU.
 
 - `SymmetrizedCalculator`, deprecated in 0.1.5. Wrap the model with
   `metatomic.torch.o3.SymmetrizedModel.wrap` and use `MetatomicCalculator`

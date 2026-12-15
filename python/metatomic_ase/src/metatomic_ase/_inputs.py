@@ -79,17 +79,6 @@ PER_SYSTEM_QUANTITIES = {
 }
 
 
-_MISSING_INFO = object()
-
-# For standard per-system quantities the model can request, the `atoms.info` keys that
-# can be read by the getter and the value returned when the key is absent. Used by
-# `check_state` to invalidate the cached results when the key changes.
-_INFO_KEY_FOR_QUANTITY = {
-    "charge": (["charge"], 0.0),
-    "spin_multiplicity": (["spin_multiplicity", "spin"], 1),
-}
-
-
 def _full_3x3_to_voigt_6_stress(stress):
     """
     Re-implementation of ``ase.stress.full_3x3_to_voigt_6_stress`` which does not do the

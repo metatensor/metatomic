@@ -1,71 +1,106 @@
-import logging
 import os
 import pathlib
+import sys
 import warnings
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
-import metatensor_torch as mts
+import ase
 import numpy as np
-import torch
-from metatensor_torch import Labels, TensorBlock, TensorMap
-from torch.profiler import record_function
+import vesin
+from ase.calculators.calculator import (
+    Calculator,
+    InputError,
+    PropertyNotImplementedError,
+)
+from metatensor import Labels, TensorBlock, TensorMap
 
-from metatomic_torch import (
-    AtomisticModel,
-    ModelEvaluationOptions,
-    ModelMetadata,
-    ModelOutput,
+from metatomic import (
+    BaseModel,
+    Quantity,
     System,
-    load_atomistic_model,
-    pick_device,
-    pick_output,
+    execute_model,
+    load_model,
+    unit_conversion_factor,
 )
 
 from ._inputs import (
-    _INFO_KEY_FOR_QUANTITY,
-    _MISSING_INFO,
     PER_ATOM_QUANTITIES,
     PER_SYSTEM_QUANTITIES,
     _full_3x3_to_voigt_6_stress,
 )
-from ._interface import MetatomicCalculator as _Calculator
-from ._neighbors import AllNeighborsCalculator
 
 
-import ase  # isort: skip
-import ase.calculators.calculator  # isort: skip
-from ase.calculators.calculator import (  # isort: skip
-    InputError,
-    PropertyNotImplementedError,
-    all_properties as ALL_ASE_PROPERTIES,
-)
+def _numpy_array(array):
+    if hasattr(array, "detach"):
+        return array.detach().cpu().numpy()
+    return np.asarray(array)
 
 
-FilePath = Union[str, bytes, pathlib.PurePath]
+def _numpy_block(block):
+    result = TensorBlock(
+        _numpy_array(block.values),
+        block.samples.to(device="cpu").to(array_backend="numpy"),
+        [c.to(device="cpu").to(array_backend="numpy") for c in block.components],
+        block.properties.to(device="cpu").to(array_backend="numpy"),
+    )
+    for parameter, gradient in block.gradients():
+        result.add_gradient(parameter, _numpy_block(gradient))
+    return result
 
-LOGGER = logging.getLogger(__name__)
+
+def _numpy(tensor):
+    # Convert blocks separately: older metatensor releases return None for an
+    # empty info value, which TensorMap.to() cannot copy, and blocks returned
+    # through C may pair torch values with numpy labels on CPU.
+    result = TensorMap(
+        tensor.keys.to(device="cpu").to(array_backend="numpy"),
+        [_numpy_block(block) for block in tensor.blocks()],
+    )
+    for key, value in tensor.info().items():
+        result.set_info(key, value or "")
+    return result
 
 
-STR_TO_DTYPE = {
-    "float32": torch.float32,
-    "float64": torch.float64,
-}
+def _unique(entries, key):
+    # Keep the first entry per key, in order. The native API rejects a custom
+    # data name or a pair list that the system already has.
+    unique = {}
+    for entry in entries:
+        unique.setdefault(key(entry), entry)
+    return list(unique.values())
 
 
-class MetatomicCalculator(_Calculator):
+def _legacy_model(model):
+    """Wrap a ``metatomic.torch.AtomisticModel`` with ``LegacyModel``, or return None.
+
+    An ``AtomisticModel`` can only exist if ``metatomic_torch`` was already imported,
+    so this does not import torch for other models.
+    """
+    metatomic_torch = sys.modules.get("metatomic_torch")
+    if metatomic_torch is None:
+        return None
+    from metatomic_torch._legacy._model import is_atomistic_model
+
+    if is_atomistic_model(model):
+        return metatomic_torch.LegacyModel(model)
+    return None
+
+
+class MetatomicCalculator(Calculator):
     """
     The :py:class:`MetatomicCalculator` class implements ASE's
     :py:class:`ase.calculators.calculator.Calculator` API using metatomic models to
     compute energy, forces and any other supported property.
 
-    This class can be initialized with any :py:class:`metatomic_torch.AtomisticModel`,
-    and used to run simulations using ASE's MD facilities.
+    The model is any :py:class:`metatomic.BaseModel` (for example
+    :py:class:`metatomic.NumpyModel` or :py:class:`metatomic.TorchModel`), or a path
+    loaded with :py:func:`metatomic.load_model`. Models exported with
+    ``metatomic.torch`` (``.pt`` files) load through the legacy plugin; a Python
+    :py:class:`metatomic_torch.AtomisticModel` is wrapped in
+    :py:class:`metatomic_torch.LegacyModel`. Systems and results use ASE units
+    (angstrom and eV).
 
     Neighbor lists are computed using the `vesin
-    <https://luthaf.fr/vesin/latest/index.html>`_ neighbor list library, either on CPU
-    or GPU depending on the device of the model. If `nvalchemiops
-    <https://github.com/NVIDIA/nvalchemi-toolkit-ops>`_ is installed, full neighbor
-    lists on GPU will be computed with it instead.
+    <https://luthaf.fr/vesin/latest/index.html>`_ neighbor list library.
 
     The calculator also supports the computation of additional properties beyond energy,
     forces and stress, as long as they are supported by the underlying model. You can
@@ -96,60 +131,72 @@ class MetatomicCalculator(_Calculator):
     - **per-system**: Model can request data from :py:attr:`ase.Atoms.info` with the
       ``ase::info::`` prefix (e.g. ``ase::info::foo`` will request the ``foo`` entry
       from ``ase.Atoms.info``).
-    """
 
-    _is_backend = True
+    Other inputs can be given with ``input_provider``.
+    """
 
     def __init__(
         self,
-        model: Union[FilePath, AtomisticModel],
+        model,
         *,
-        additional_outputs: Optional[Dict[str, ModelOutput]] = None,
+        additional_outputs=None,
+        plugin_name=None,
+        model_options=None,
         extensions_directory=None,
+        input_provider=None,
         check_consistency=False,
         device=None,
-        variants: Optional[Dict[str, Optional[str]]] = None,
-        non_conservative: Union[bool, Literal["forces", "stress"]] = False,
+        variants=None,
+        non_conservative=False,
         do_gradients_with_energy=True,
         uncertainty_threshold=0.1,
         neighbor_skin=2.0,
     ):
         """
-        :param model: model to use for the calculation. This can be a file path, a
-            Python instance of :py:class:`metatomic_torch.AtomisticModel`, or the output
-            of :py:func:`torch.jit.script` on
+        :param model: model to use for the calculation: a
+            :py:class:`metatomic.BaseModel`, a path to a model file, or a
             :py:class:`metatomic_torch.AtomisticModel`.
-        :param additional_outputs: Dictionary of additional outputs to be computed by
+        :param additional_outputs: dictionary mapping names to
+            :py:class:`metatomic.Quantity` of additional outputs to be computed by
             the model. These outputs will always be computed whenever the
             :py:meth:`calculate` function is called (e.g. by
             :py:meth:`ase.Atoms.get_potential_energy`,
             :py:meth:`ase.optimize.optimize.Dynamics.run`, *etc.*) and stored in the
-            :py:attr:`additional_outputs` attribute. If you want more control over when
-            and how to compute specific outputs, you should use :py:meth:`run_model`
-            instead.
-        :param extensions_directory: if the model uses extensions, we will try to load
-            them from this directory
+            :py:attr:`additional_outputs` attribute under the same names. If you want
+            more control over when and how to compute specific outputs, you should use
+            :py:meth:`run_model` instead.
+        :param plugin_name: name of the plugin used to load a model from a path. By
+            default, :py:func:`metatomic.load_model` picks the plugin.
+        :param model_options: options given to :py:func:`metatomic.load_model` when
+            loading a model from a path.
+        :param extensions_directory: if the model uses TorchScript extensions, load
+            them from this directory. This is the ``extensions_directory`` option of
+            the legacy plugin.
+        :param input_provider: function called as ``input_provider(atoms, quantity)``
+            for each input requested by the model. It can return a
+            :py:class:`metatensor.TensorMap` for this input, or ``None`` to use the
+            inputs built from the ASE atoms (see above).
         :param check_consistency: should we check the model for consistency when
             running, defaults to False.
-        :param device: torch device to use for the calculation. If ``None``, we will try
-            the options in the model's ``supported_device`` in order.
+        :param device: device to use for the calculation. If ``None``, we will try
+            the options in the model's ``supported_devices`` in order.
         :param variants: dictionary mapping output names to a variant that should be
             used for the calculations (e.g. ``{"energy": "PBE"}``). If ``"energy"`` is
             set to a variant also the uncertainty and non conservative outputs will be
             taken from this variant. This behaviour can be overriden by setting the
-            corresponding keys explicitly to ``None`` or to another value (e.g.
+            corresponding keys explicitly to another value (e.g.
             ``{"energy_uncertainty": "r2scan"}``).
         :param non_conservative: controls which outputs are obtained directly from the
-            model rather than via autograd on the energy. Accepted values are:
+            model rather than from the gradients of the energy. Accepted values are:
 
             - ``False`` (default): conservative mode; forces and stress are both derived
               from the gradient of the energy.
             - ``True``: both forces and stress are read directly from the model's
-              ``non_conservative_forces`` and ``non_conservative_stress`` outputs.
-            - ``"forces"``: forces come from the model's ``non_conservative_forces``
-              output; stress is still obtained via autograd.
+              ``non_conservative_force`` and ``non_conservative_stress`` outputs.
+            - ``"forces"``: forces come from the model's ``non_conservative_force``
+              output; stress is still obtained from the energy gradient.
             - ``"stress"``: stress comes from the model's ``non_conservative_stress``
-              output; forces are still obtained via autograd.
+              output; forces are still obtained from the energy gradient.
 
             Using any value other than ``False`` can afford a speed-up, potentially at
             the expense of physical correctness (especially in molecular dynamics
@@ -176,989 +223,565 @@ class MetatomicCalculator(_Calculator):
             :math:`(r_{cutoff})` are included. The default value is 2.0 Å.
         """
         super().__init__()
-
-        _valid_nc = (True, False, "forces", "stress")
-        if non_conservative not in _valid_nc:
+        if non_conservative not in (True, False, "forces", "stress"):
             raise ValueError(
-                f"non_conservative must be one of {list(_valid_nc)}, "
+                "non_conservative must be one of [True, False, 'forces', 'stress'], "
                 f"got {non_conservative!r}"
             )
-
-        self.parameters = {
-            "extensions_directory": extensions_directory,
-            "check_consistency": bool(check_consistency),
-            "variants": variants,
-            "non_conservative": non_conservative,
-            "do_gradients_with_energy": bool(do_gradients_with_energy),
-            "additional_outputs": additional_outputs,
-            "uncertainty_threshold": uncertainty_threshold,
-            "neighbor_skin": neighbor_skin,
-        }
-
-        # Load the model
-        if isinstance(model, (str, bytes, pathlib.PurePath)):
-            if not os.path.exists(model):
-                raise InputError(f"given model path '{model}' does not exist")
-
-            # only store the model in self.parameters if is it the path to a file
-            self.parameters["model"] = str(model)
-
-            model = load_atomistic_model(
-                model, extensions_directory=extensions_directory
-            )
-
-        elif isinstance(model, torch.jit.RecursiveScriptModule):
-            if model.original_name != "AtomisticModel":
-                raise InputError(
-                    "torch model must be 'AtomisticModel', "
-                    f"got '{model.original_name}' instead"
-                )
-        elif isinstance(model, AtomisticModel):
-            # nothing to do
-            pass
-        else:
-            raise TypeError(f"unknown type for model: {type(model)}")
-
-        self.parameters["device"] = str(device) if device is not None else None
-        # get the best device according what the model supports and what's available on
-        # the current machine
-        capabilities = model.capabilities()
-        self._device = torch.device(
-            pick_device(capabilities.supported_devices, self.parameters["device"])
-        )
-
-        if capabilities.dtype in STR_TO_DTYPE:
-            self._dtype = STR_TO_DTYPE[capabilities.dtype]
-        else:
+        if neighbor_skin < 0:
+            raise ValueError("neighbor_skin must be non-negative")
+        if uncertainty_threshold is not None and uncertainty_threshold <= 0:
             raise ValueError(
-                f"found unexpected dtype in model capabilities: {capabilities.dtype}"
+                f"`uncertainty_threshold` is {uncertainty_threshold} but must be "
+                "positive"
             )
-
-        # resolve the output keys to use based on the requested variants
         variants = variants or {}
-        default_variant = variants.get("energy")
-
-        resolved_variants = {
-            key: variants.get(key, default_variant)
-            for key in [
-                "energy",
-                "energy_uncertainty",
-                "non_conservative_force",
-                "non_conservative_stress",
-            ]
-        }
-
-        if "non_conservative_forces" in variants:
-            warnings.warn(
-                "variant name 'non_conservative_forces' is deprecated, please use "
-                "'non_conservative_force' instead",
-                stacklevel=2,
+        nc_variants = [
+            variants[name]
+            for name in ("non_conservative_force", "non_conservative_stress")
+            if name in variants
+        ]
+        if len(nc_variants) == 2 and (nc_variants[0] is None) != (
+            nc_variants[1] is None
+        ):
+            raise ValueError(
+                "if both 'non_conservative_stress' and 'non_conservative_force' are "
+                "present in `variants`, they must either be both `None` or both not "
+                "`None`."
             )
-            if "non_conservative_force" in resolved_variants:
-                raise ValueError(
-                    "you can not specify both 'non_conservative_force' and "
-                    "'non_conservative_forces' in `variants`"
+        self.parameters = dict(
+            plugin_name=plugin_name,
+            model_options=model_options,
+            check_consistency=check_consistency,
+            device=str(device) if device is not None else None,
+            variants=variants,
+            non_conservative=non_conservative,
+            do_gradients_with_energy=do_gradients_with_energy,
+            uncertainty_threshold=uncertainty_threshold,
+            neighbor_skin=neighbor_skin,
+        )
+        if extensions_directory is not None:
+            model_options = {
+                **(model_options or {}),
+                "extensions_directory": os.fspath(extensions_directory),
+            }
+            self.parameters["model_options"] = model_options
+        if isinstance(model, (str, bytes, pathlib.PurePath)):
+            source = os.fsdecode(model)
+            if not os.path.exists(source):
+                raise InputError(f"given model path '{source}' does not exist")
+            model = load_model(source, options=model_options, plugin_name=plugin_name)
+            self.parameters["model"] = source
+        elif not isinstance(model, BaseModel):
+            legacy = _legacy_model(model)
+            if legacy is None:
+                raise TypeError(
+                    f"unknown type for model: {type(model)}, expected a "
+                    "metatomic.BaseModel or a path"
                 )
-
-            resolved_variants["non_conservative_force"] = variants[
-                "non_conservative_forces"
-            ]
-
-        outputs = capabilities.outputs
-
-        # Check if the model has an energy output
-        has_energy = any(
-            "energy" == key or key.startswith("energy/") for key in outputs.keys()
-        )
-        if has_energy:
-            self._energy_key = pick_output(
-                "energy", outputs, resolved_variants["energy"]
-            )
-        else:
-            self._energy_key = None
-
-        self._energy_explicit_gradients = (
-            []
-            if self._energy_key is None
-            else outputs[self._energy_key].explicit_gradients
-        )
-
-        has_energy_uq = any("energy_uncertainty" in key for key in outputs.keys())
-        if has_energy_uq and uncertainty_threshold is not None:
-            self._energy_uq_key = pick_output(
-                "energy_uncertainty", outputs, resolved_variants["energy_uncertainty"]
-            )
-        else:
-            self._energy_uq_key = None
-
+            model = legacy
+        self._model = model
+        self._capabilities = model.capabilities()
+        self._dtype = np.dtype(self._capabilities.dtype)
+        self._device = self._select_device(device)
+        self._input_provider = input_provider
         self._nc_forces = non_conservative in (True, "forces")
         self._nc_stress = non_conservative in (True, "stress")
-
-        if self._nc_forces and self._nc_stress:
-            if (
-                "non_conservative_stress" in variants
-                and "non_conservative_force" in variants
-                and (
-                    (variants["non_conservative_stress"] is None)
-                    != (variants["non_conservative_force"] is None)
+        self._variants = variants
+        self._additional_output_requests = {
+            alias: Quantity.from_dict(q) if isinstance(q, dict) else q
+            for alias, q in (additional_outputs or {}).items()
+        }
+        for alias, q in self._additional_output_requests.items():
+            if not isinstance(alias, str) or not isinstance(q, Quantity):
+                raise TypeError(
+                    "additional_outputs must map aliases to Quantity objects"
                 )
-            ):
-                raise ValueError(
-                    "if both 'non_conservative_stress' and "
-                    "'non_conservative_force' are present in `variants`, they "
-                    "must either be both `None` or both not `None`."
-                )
+        self.parameters["additional_outputs"] = {
+            alias: q.to_dict() for alias, q in self._additional_output_requests.items()
+        }
+        self._neighbors = {}
+        self.additional_outputs = {}
+        # Extra inputs can depend on the request. Track their actual values for
+        # the cached calculation, including callback-provided and pair inputs.
+        self._cached_inputs = []
+        self.implemented_properties = ["energy", "energies", "forces", "stress"]
 
-        if self._nc_forces:
-            self._nc_forces_key = pick_output(
-                "non_conservative_force",
-                outputs,
-                resolved_variants["non_conservative_force"],
-            )
-        else:
-            self._nc_forces_key = None
-
-        if self._nc_stress:
-            self._nc_stress_key = pick_output(
-                "non_conservative_stress",
-                outputs,
-                resolved_variants["non_conservative_stress"],
-            )
-        else:
-            self._nc_stress_key = None
-
-        if additional_outputs is None:
-            self._additional_output_requests = {}
-        else:
-            assert isinstance(additional_outputs, dict)
-            for name, output in additional_outputs.items():
-                assert isinstance(name, str)
-                assert isinstance(output, torch.ScriptObject)
-                assert "explicit_gradients_setter" in output._method_names(), (
-                    "outputs must be ModelOutput instances"
-                )
-
-            self._additional_output_requests = additional_outputs
-
-        self._model = model.to(device=self._device)
-
-        # Pre-compute the list of `atoms.info` keys we need to watch for changes
-        # so ASE's cache gets invalidated when they change between MD steps.
-        # Doing this once here avoids a TorchScript dispatch on every step.
-        self._system_info_watch: List[Tuple[str, Any]] = []
-        for name, option in self._model.requested_inputs(use_new_names=True).items():
-            if option.sample_kind != "system":
+    def _select_device(self, requested):
+        torch = sys.modules.get("torch")
+        supported = self._capabilities.supported_devices
+        candidates = [str(requested)] if requested is not None else supported
+        for candidate in candidates:
+            kind = candidate.split(":")[0]
+            kind = {"mps": "metal"}.get(kind, kind)
+            if kind not in supported:
                 continue
-            if name in _INFO_KEY_FOR_QUANTITY:
-                default = _INFO_KEY_FOR_QUANTITY[name][1]
-                for key_name in _INFO_KEY_FOR_QUANTITY[name][0]:
-                    self._system_info_watch.append((key_name, default))
-            elif name.startswith("ase::info::"):
-                self._system_info_watch.append((name[11:], _MISSING_INFO))
-
-        self._calculate_uncertainty = (
-            self._energy_uq_key in outputs
-            # we require per-atom uncertainties to capture local effects
-            and outputs[self._energy_uq_key].sample_kind == "atom"
-            and uncertainty_threshold is not None
+            if kind != "cpu":
+                try:
+                    import torch
+                except ImportError:
+                    continue
+                if kind == "cuda" and not torch.cuda.is_available():
+                    continue
+                if kind == "metal" and not torch.backends.mps.is_available():
+                    continue
+            device = candidate.replace("metal", "mps")
+            if torch is not None and isinstance(self._model, torch.nn.Module):
+                self._model.to(device=device)
+            return device
+        raise ValueError(
+            f"no available device among {candidates}, model supports {supported}"
         )
-
-        if self._calculate_uncertainty:
-            assert uncertainty_threshold is not None
-            if uncertainty_threshold <= 0.0:
-                raise ValueError(
-                    f"`uncertainty_threshold` is {uncertainty_threshold} but must "
-                    "be positive"
-                )
-
-        self._nl_calculators = AllNeighborsCalculator(
-            requested_options=self._model.requested_neighbor_lists(),
-            check_consistency=check_consistency,
-            skin=neighbor_skin,
-        )
-
-        # We do our own check to verify if a property is implemented in `calculate()`,
-        # so we pretend to be able to compute all properties ASE knows about.
-        self.implemented_properties = ALL_ASE_PROPERTIES
-
-        self.additional_outputs: Dict[str, TensorMap] = {}
-        """
-        Additional outputs computed by :py:meth:`calculate` are stored in this
-        dictionary.
-
-        The keys will match the keys of the ``additional_outputs`` parameters to the
-        constructor; and the values will be the corresponding raw
-        :py:class:`metatensor_torch.TensorMap` produced by the model.
-        """
-
-    def model(self) -> AtomisticModel:
-        """Get the underlying model used by this calculator"""
-        return self._model
-
-    def todict(self):
-        if "model" not in self.parameters:
-            raise RuntimeError(
-                "can not save metatensor model in ASE `todict`, please initialize "
-                "`MetatomicCalculator` with a path to a saved model file if you need "
-                "to use `todict`"
-            )
-
-        return self.parameters
 
     @classmethod
     def fromdict(cls, data):
-        return MetatomicCalculator(**data)
+        return cls(**data)
 
-    def metadata(self) -> ModelMetadata:
-        """Get the metadata of the underlying model"""
+    def _get_name(self):
+        return "metatomiccalculator"
+
+    def model(self):
+        """Get the underlying :py:class:`metatomic.BaseModel`."""
+        return self._model
+
+    def metadata(self):
+        """Get the metadata of the underlying model."""
         return self._model.metadata()
 
-    def run_model(
-        self,
-        atoms: Union[ase.Atoms, List[ase.Atoms]],
-        outputs: Dict[str, ModelOutput],
-        selected_atoms: Optional[Labels] = None,
-    ) -> Dict[str, TensorMap]:
-        """
-        Run the model on the given ``atoms``, computing the requested ``outputs`` and
-        only these.
+    def todict(self):
+        if "model" not in self.parameters or self._input_provider is not None:
+            raise RuntimeError(
+                "can not save metatensor model in ASE `todict`, please initialize "
+                "`MetatomicCalculator` with a path to a saved model file (and no "
+                "`input_provider`) if you need to use `todict`"
+            )
+        return dict(self.parameters)
 
-        The output of the model is returned directly, and as such the blocks' ``values``
-        will be :py:class:`torch.Tensor`.
+    def _pick(self, name, sample_kind, required=True, raise_if_explicit=True):
+        # `variants` is keyed by output name, and an entry for `energy` also
+        # applies to the quantities derived from it, such as
+        # `energy_uncertainty`.
+        explicit = name in self._variants
+        variant = self._variants.get(name, self._variants.get("energy"))
+        candidates = [
+            q
+            for q in self._capabilities.outputs
+            if q.sample_kind == sample_kind and q.name.split("/")[0] == name
+        ]
+        target = name if variant is None else f"{name}/{variant}"
+        matches = [q for q in candidates if q.name == target]
+        if matches:
+            return matches[0]
+        if not explicit and name == "energy_uncertainty":
+            # the variant came from `energy`; a model can declare a variant of
+            # the energy and a single un-qualified `energy_uncertainty`
+            plain = [q for q in candidates if q.name == name]
+            if plain:
+                return plain[0]
+        if variant is None and len(candidates) == 1:
+            return candidates[0]
+        # a variant asked for by name that the model does not declare is an
+        # error even for optional outputs: staying silent hides the typo, and
+        # turns off whatever the output was requested for
+        if required or (raise_if_explicit and explicit and candidates):
+            raise PropertyNotImplementedError(
+                f"model does not unambiguously support {target!r} "
+                f"with {sample_kind!r} samples"
+            )
+        return None
 
-        This is intended as an easy way to run metatensor models on
-        :py:class:`ase.Atoms` when the model can compute outputs not supported by the
-        standard ASE's calculator interface.
+    def _arrays(self, array):
+        array = np.ascontiguousarray(array)
+        if self._device == "cpu":
+            return array
+        import torch
 
-        All the parameters have the same meaning as the corresponding ones in
-        :py:meth:`metatomic_torch.ModelInterface.forward`.
+        return torch.as_tensor(array, device=self._device)
 
-        :param atoms: :py:class:`ase.Atoms`, or list of :py:class:`ase.Atoms`, on which
-            to run the model
-        :param outputs: outputs of the model that should be predicted
-        :param selected_atoms: subset of atoms on which to run the calculation
-        """
-        if isinstance(atoms, ase.Atoms):
-            atoms_list = [atoms]
+    def _input(self, atoms, quantity):
+        if self._input_provider is not None:
+            value = self._input_provider(atoms, quantity)
+            if value is not None:
+                if not isinstance(value, TensorMap):
+                    raise TypeError(
+                        "input_provider must return a Core TensorMap or None"
+                    )
+                # `System.add_custom_data` takes ownership of what it is given,
+                # so a provider that caches its result, or one answering for a
+                # batch, would hand out a released TensorMap the second time
+                return value.copy()
+        name = quantity.name
+        if quantity.sample_kind == "atom":
+            standard = PER_ATOM_QUANTITIES
+            prefix, source = "ase::arrays::", atoms.arrays
+            samples = Labels(
+                ["system", "atom"],
+                np.column_stack(
+                    [np.zeros(len(atoms), dtype=np.int32), np.arange(len(atoms))]
+                ),
+            )
+        elif quantity.sample_kind == "system":
+            standard = PER_SYSTEM_QUANTITIES
+            prefix, source = "ase::info::", atoms.info
+            samples = Labels("system", np.zeros((1, 1), dtype=np.int32))
         else:
-            atoms_list = atoms
+            raise ValueError(
+                f"input_provider is required for {name!r} ({quantity.sample_kind})"
+            )
+        if name.startswith(prefix):
+            key = name[len(prefix) :]
+            if key not in source:
+                raise ValueError(f"model requested missing ASE input {name!r}")
+            values = source[key]
+            if quantity.sample_kind == "system":
+                values = [values]
+            unit, property_name = "", "_"
+        elif name in standard:
+            info = standard[name]
+            values = info["getter"](atoms)
+            unit, property_name = info["unit"], info["properties_name"]
+        else:
+            raise ValueError(
+                f"The model requested {name!r}, which is not available in `ase`."
+            )
+        values = np.asarray(values, dtype=self._dtype)
+        if values.shape not in ((len(samples),), (len(samples), 3)):
+            raise ValueError(f"unexpected shape {values.shape} for input {name!r}")
+        components = [] if values.ndim == 1 else [Labels.range("xyz", 3)]
+        block = TensorBlock(
+            values[..., None],
+            samples,
+            components,
+            Labels.range(property_name, 1),
+        )
+        tensor = TensorMap(Labels.range("_", 1), [block])
+        if self._device != "cpu":
+            tensor = tensor.to(device=self._device, array_backend="torch")
+        if unit:
+            # an empty info value reads back as None, which `TensorMap.to` rejects
+            tensor.set_info("unit", unit)
+        return tensor
 
+    def _systems(self, atoms_list, requests):
+        # both come from model-author code as plain lists, so a model that
+        # answers with one entry per requested output repeats them as soon as
+        # two outputs are asked for together
+        inputs = _unique(self._model.requested_inputs(requests), lambda q: q.name)
+        pair_lists = _unique(
+            self._model.requested_pair_lists(requests),
+            lambda options: (options.cutoff, options.full_list, options.strict),
+        )
+        factor = unit_conversion_factor(self._capabilities.length_unit, "angstrom")
         systems = []
         for atoms in atoms_list:
-            types, positions, cell, pbc = _ase_to_torch_data(
-                atoms=atoms, dtype=self._dtype, device=self._device
+            cell = np.array(atoms.cell.array, dtype=self._dtype, copy=True)
+            cell[~atoms.pbc] = 0
+            system = System(
+                self._arrays(atoms.numbers.astype(np.int32)),
+                self._arrays(atoms.positions.astype(self._dtype)),
+                self._arrays(cell),
+                self._arrays(atoms.pbc),
+                length_unit="angstrom",
             )
-            system = System(types, positions, cell, pbc)
-            self._add_requested_inputs(atoms, system)
+            for options in pair_lists:
+                cutoff = options.cutoff * factor
+                key = (cutoff, options.full_list, options.strict)
+                if key not in self._neighbors:
+                    self._neighbors[key] = vesin.NeighborList(
+                        cutoff=cutoff,
+                        full_list=options.full_list,
+                        skin=self.parameters["neighbor_skin"],
+                    )
+                i, j, shifts, vectors = self._neighbors[key].compute(
+                    points=atoms.positions,
+                    box=cell.astype(np.float64),
+                    periodic=atoms.pbc,
+                    quantities="ijSD",
+                    copy=True,
+                )
+                pairs = TensorBlock(
+                    vectors.astype(self._dtype).reshape(-1, 3, 1),
+                    Labels(
+                        [
+                            "first_atom",
+                            "second_atom",
+                            "cell_shift_a",
+                            "cell_shift_b",
+                            "cell_shift_c",
+                        ],
+                        np.column_stack([i, j, shifts]).astype(np.int32),
+                    ),
+                    [Labels.range("xyz", 3)],
+                    Labels.range("distance", 1),
+                )
+                if self._device != "cpu":
+                    pairs = pairs.to(device=self._device, array_backend="torch")
+                system.add_pairs(options, pairs)
+            for q in inputs:
+                system.add_custom_data(q.name, self._input(atoms, q))
             systems.append(system)
+        return systems, inputs
 
-        # Compute the neighbors lists requested by the model
-        input_systems = self._nl_calculators.compute(systems=systems)
-
-        available_outputs = self._model.capabilities().outputs
-        for key in outputs:
-            if key not in available_outputs:
-                raise ValueError(f"this model does not support '{key}' output")
-
-        options = ModelEvaluationOptions(
-            length_unit="angstrom",
-            outputs=outputs,
+    def run_model(self, atoms, outputs, selected_atoms=None):
+        """Return Core TensorMaps in request order (or by alias for a mapping)."""
+        aliases = list(outputs) if isinstance(outputs, dict) else None
+        requests = list(outputs.values()) if aliases is not None else list(outputs)
+        atoms_list = [atoms] if isinstance(atoms, ase.Atoms) else list(atoms)
+        systems, _ = self._systems(atoms_list, requests)
+        results = execute_model(
+            self._model,
+            systems,
+            requests,
             selected_atoms=selected_atoms,
-        )
-        return self._model(
-            systems=input_systems,
-            options=options,
             check_consistency=self.parameters["check_consistency"],
         )
+        return (
+            dict(zip(aliases, results, strict=True)) if aliases is not None else results
+        )
 
-    def check_state(self, atoms: ase.Atoms, tol: float = 1e-15) -> List[str]:
-        """Detect system changes, including ``atoms.info`` keys used as model inputs.
+    def _requests(
+        self, properties, opportunistic_forces=False, opportunistic_stress=False
+    ):
+        unknown = set(properties) - set(self.implemented_properties)
+        if unknown:
+            raise PropertyNotImplementedError(
+                f"unsupported ASE properties: {sorted(unknown)}"
+            )
+        requests = {}
+        need_forces = "forces" in properties
+        need_stress = "stress" in properties
+        need_energy = bool(set(properties) & {"energy", "energies"})
+        need_energy |= need_forces and not self._nc_forces
+        need_energy |= need_stress and not self._nc_stress
+        if need_energy:
+            if not self._has_energy():
+                raise PropertyNotImplementedError(
+                    "This calculator does not support energy-related properties "
+                    "(energy, energies, forces, stress) because the underlying model "
+                    "does not have an energy output"
+                )
+            declared = self._pick(
+                "energy", "system", required=False, raise_if_explicit=False
+            )
+            if declared is None:
+                declared = self._pick("energy", "atom")
+            gradients = []
+            for gradient, needed, nc, opportunistic in [
+                ("positions", need_forces, self._nc_forces, opportunistic_forces),
+                ("strain", need_stress, self._nc_stress, opportunistic_stress),
+            ]:
+                if not nc and (needed or opportunistic):
+                    if gradient in declared.gradients:
+                        gradients.append(gradient)
+                    elif needed:
+                        raise PropertyNotImplementedError(
+                            f"model does not support {gradient} gradients"
+                        )
+            requests["energy"] = Quantity(
+                name=declared.name,
+                unit="eV",
+                sample_kind=declared.sample_kind,
+                gradients=gradients,
+            )
+        if "energies" in properties:
+            declared = self._pick("energy", "atom")
+            requests["energies"] = Quantity(
+                name=declared.name, unit="eV", sample_kind="atom"
+            )
+        for name, kind, unit, needed, alias in [
+            (
+                "non_conservative_force",
+                "atom",
+                "eV/angstrom",
+                self._nc_forces and (need_forces or opportunistic_forces),
+                "forces",
+            ),
+            (
+                "non_conservative_stress",
+                "system",
+                "eV/angstrom^3",
+                self._nc_stress and (need_stress or opportunistic_stress),
+                "stress",
+            ),
+        ]:
+            if needed:
+                declared = self._pick(name, kind)
+                requests[alias] = Quantity(
+                    name=declared.name, unit=unit, sample_kind=kind
+                )
+        return requests
 
-        ASE's default :py:meth:`~ase.calculators.calculator.Calculator.check_state` only
-        tracks per-atom arrays, cell and pbc, so mutations to ``atoms.info`` (e.g.
-        ``atoms.info["spin"]``) would otherwise return a stale cached result. Any
-        watched info key that differs from the last calculation is appended to the
-        change list, forcing a fresh run.
-        """
-        changes = super().check_state(atoms, tol=tol)
+    def _has_energy(self):
+        return any(q.name.split("/")[0] == "energy" for q in self._capabilities.outputs)
 
-        if self.atoms is None:
+    @staticmethod
+    def _per_atom(block, atoms_list, sign=1):
+        values = np.asarray(block.values)[..., 0] * sign
+        result = [np.zeros((len(atoms), *values.shape[1:])) for atoms in atoms_list]
+        for i, array in enumerate(result):
+            mask = block.samples.column("system") == i
+            np.add.at(array, block.samples.column("atom")[mask], values[mask])
+        return result
+
+    def _results(self, predictions, atoms_list):
+        results = {}
+        if "energy" in predictions:
+            block = _numpy(predictions["energy"]).block()
+            energy = np.zeros(len(atoms_list))
+            np.add.at(energy, block.samples.column("system"), block.values[:, 0])
+            results["energy"] = energy.tolist()
+            if "positions" in block.gradients_list():
+                results["forces"] = self._per_atom(
+                    block.gradient("positions"), atoms_list, -1
+                )
+            if "strain" in block.gradients_list():
+                gradient = block.gradient("strain")
+                stresses = np.zeros((len(atoms_list), 3, 3))
+                # Strain gradients refer to the parent energy samples.
+                systems = block.samples.column("system")[
+                    gradient.samples.column("sample")
+                ]
+                np.add.at(stresses, systems, gradient.values[..., 0])
+                if all(atoms.cell.volume > 0 for atoms in atoms_list):
+                    results["stress"] = [
+                        s / a.cell.volume
+                        for s, a in zip(stresses, atoms_list, strict=True)
+                    ]
+        if "energies" in predictions:
+            results["energies"] = self._per_atom(
+                _numpy(predictions["energies"]).block(), atoms_list
+            )
+        if "forces" in predictions:
+            forces = self._per_atom(_numpy(predictions["forces"]).block(), atoms_list)
+            results["forces"] = [f - f.mean(axis=0, keepdims=True) for f in forces]
+        if "stress" in predictions:
+            block = _numpy(predictions["stress"]).block()
+            stresses = np.zeros((len(atoms_list), 3, 3))
+            np.add.at(stresses, block.samples.column("system"), block.values[..., 0])
+            results["stress"] = list(stresses)
+        return results
+
+    def calculate(self, atoms, properties, system_changes):
+        super().calculate(atoms, properties, system_changes)
+        if "stress" in properties:
+            if atoms.cell.volume == 0:
+                raise PropertyNotImplementedError(
+                    "stress requires a non-zero cell volume"
+                )
+            if not atoms.pbc.all():
+                warnings.warn(
+                    "stress requested for a system not periodic in all directions",
+                    stacklevel=2,
+                )
+        # Gradients come from one backward pass, so take the other one while we
+        # are there, as the legacy backend does: a `get_forces()` on a periodic
+        # system would otherwise be followed by a second forward and backward
+        # for `get_stress()`. Gate opportunistic stress on full periodicity and
+        # non-zero volume so non-periodic structures do not silently cache a
+        # stress or bypass the zero-volume error / non-periodic warning.
+        do_opportunistic = self.parameters["do_gradients_with_energy"]
+        has_energy = bool(set(properties) & {"energy", "energies"})
+        opportunistic_forces = do_opportunistic and (
+            has_energy or "stress" in properties
+        )
+        opportunistic_stress = (
+            do_opportunistic
+            and atoms.pbc.all()
+            and atoms.cell.volume > 0
+            and (has_energy or "forces" in properties)
+        )
+        requests = self._requests(
+            properties,
+            opportunistic_forces=opportunistic_forces,
+            opportunistic_stress=opportunistic_stress,
+        )
+        if (
+            "energy" in requests
+            and self.parameters["uncertainty_threshold"] is not None
+        ):
+            uq = self._pick("energy_uncertainty", "atom", required=False)
+            if uq is not None:
+                requests["uncertainty"] = Quantity(
+                    name=uq.name, unit="eV", sample_kind="atom"
+                )
+        all_requests = list(requests.values()) + list(
+            self._additional_output_requests.values()
+        )
+        systems, inputs = self._systems([atoms], all_requests)
+        tensors = execute_model(
+            self._model,
+            systems,
+            all_requests,
+            check_consistency=self.parameters["check_consistency"],
+        )
+        predictions = dict(zip(requests, tensors[: len(requests)], strict=True))
+        results = self._results(predictions, [atoms])
+        self.results = {name: values[0] for name, values in results.items()}
+        if "stress" in self.results:
+            self.results["stress"] = _full_3x3_to_voigt_6_stress(self.results["stress"])
+        self.additional_outputs = dict(
+            zip(self._additional_output_requests, tensors[len(requests) :], strict=True)
+        )
+        self._cached_inputs = [
+            (q, _numpy(systems[0].custom_data(q.name)).copy()) for q in inputs
+        ]
+        if "uncertainty" in predictions:
+            values = self._per_atom(
+                _numpy(predictions["uncertainty"]).block(), [atoms]
+            )[0]
+            threshold = self.parameters["uncertainty_threshold"]
+            if np.any(values > threshold):
+                warnings.warn(
+                    "Some of the atomic energy uncertainties are larger than the "
+                    f"threshold of {threshold} eV. The prediction is above the "
+                    f"threshold for atoms {np.where(values > threshold)[0]}.",
+                    stacklevel=2,
+                )
+
+    def reset(self):
+        super().reset()
+        self._cached_inputs = []
+
+    def check_state(self, atoms, tol=1e-15):
+        import metatensor
+
+        changes = super().check_state(atoms, tol)
+        if self.atoms is None or changes:
             return changes
-
-        for key, default in self._system_info_watch:
-            old = self.atoms.info.get(key, default)
-            new = atoms.info.get(key, default)
+        for quantity, old in self._cached_inputs:
             try:
-                equal = old == new
-                if not isinstance(equal, bool) or not equal:
-                    changes.append(key)
+                new = _numpy(self._input(atoms, quantity))
             except Exception:
-                changes.append(key)
-
+                changes.append(quantity.name)
+                continue
+            if old.info() != new.info() or not metatensor.equal(old, new):
+                changes.append(quantity.name)
         return changes
 
-    def calculate(
-        self,
-        atoms: ase.Atoms,
-        properties: List[str],
-        system_changes: List[str],
-    ) -> None:
-        """
-        Compute some ``properties`` with this calculator, and return them in the format
-        expected by ASE.
-
-        This is not intended to be called directly by users, but to be an implementation
-        detail of ``atoms.get_energy()`` and related functions. See
-        :py:meth:`ase.calculators.calculator.Calculator.calculate` for more information.
-        """
-        super().calculate(
-            atoms=atoms,
-            properties=properties,
-            system_changes=system_changes,
-        )
-
-        # In the next few lines, we decide which properties to calculate among energy,
-        # forces and stress. In addition to the requested properties, we calculate the
-        # energy if any of the three is requested, as it is an intermediate step in the
-        # calculation of the other two. We also calculate the forces if the stress is
-        # requested, and vice-versa. The overhead for the latter operation is also
-        # small, assuming that the majority of the model computes forces and stresses
-        # by backward propagation as opposed to forward-mode differentiation.
-        calculate_energy = (
-            "energy" in properties
-            or "energies" in properties
-            or "forces" in properties
-            or "stress" in properties
-        )
-
-        # Check if energy-related properties are requested but the model doesn't
-        # support energy
-        if calculate_energy and self._energy_key is None:
-            raise PropertyNotImplementedError(
-                "This calculator does not support energy-related properties "
-                "(energy, energies, forces, stress) because the underlying model "
-                "does not have an energy output"
-            )
-        calculate_energies = "energies" in properties
-        calculate_forces = "forces" in properties or "stress" in properties
-        calculate_stress = "stress" in properties
-        if calculate_stress and not atoms.pbc.all():
-            warnings.warn(
-                "stress requested but likely to be wrong, since the system is not "
-                "periodic in all directions",
-                stacklevel=2,
-            )
-        if "forces" in properties and atoms.pbc.all():
-            # we have PBCs, and, since the user/integrator requested forces, we will run
-            # backward anyway, so let's do the stress as well for free (this saves
-            # another forward-backward call later if the stress is requested)
-            calculate_stress = True
-        if "stresses" in properties:
-            raise NotImplementedError("'stresses' are not implemented yet")
-
-        if self.parameters["do_gradients_with_energy"]:
-            if calculate_energies or calculate_energy:
-                calculate_forces = True
-                calculate_stress = True
-
-        with record_function("MetatomicCalculator::prepare_inputs"):
-            outputs = self._ase_properties_to_metatensor_outputs(
-                properties,
-                calculate_forces=calculate_forces,
-                calculate_stress=calculate_stress,
-                calculate_stresses=False,
-            )
-            outputs.update(self._additional_output_requests)
-            if calculate_energy and self._calculate_uncertainty:
-                outputs[self._energy_uq_key] = ModelOutput(
-                    unit="eV",
-                    sample_kind="atom",
-                    explicit_gradients=[],
-                )
-
-            capabilities = self._model.capabilities()
-            for name in outputs.keys():
-                if name not in capabilities.outputs:
-                    raise ValueError(
-                        f"you asked for the calculation of {name}, but this model "
-                        "does not support it"
-                    )
-
-            types, positions, cell, pbc = _ase_to_torch_data(
-                atoms=atoms, dtype=self._dtype, device=self._device
-            )
-
-            do_backward_for_forces = calculate_forces and not self._nc_forces
-            do_backward_for_stress = calculate_stress and not self._nc_stress
-
-            explicit_gradients = []
-            if calculate_energy and not calculate_energies:
-                explicit_gradients = self._explicit_energy_gradients(
-                    do_backward_for_forces, do_backward_for_stress
-                )
-                do_backward_for_forces &= "positions" not in explicit_gradients
-                do_backward_for_stress &= "strain" not in explicit_gradients
-                outputs[self._energy_key].explicit_gradients = explicit_gradients
-
-            do_backward = do_backward_for_forces or do_backward_for_stress
-
-            if do_backward_for_forces:
-                positions.requires_grad_(True)
-
-            if do_backward_for_stress:
-                strain = torch.eye(
-                    3, requires_grad=True, device=self._device, dtype=self._dtype
-                )
-
-                positions = positions @ strain
-                if do_backward_for_forces:
-                    positions.retain_grad()
-
-                cell = cell @ strain
-
-            run_options = ModelEvaluationOptions(
-                length_unit="angstrom",
-                outputs=outputs,
-                selected_atoms=None,
-            )
-
-        with record_function("MetatomicCalculator::compute_neighbors"):
-            # convert from ase.Atoms to metatomic_torch.System
-            system = System(types, positions, cell, pbc)
-            input_system = self._nl_calculators.compute(systems=[system])[0]
-
-        with record_function("MetatomicCalculator::get_model_inputs"):
-            self._add_requested_inputs(atoms, input_system)
-
-        # no `record_function` here, this will be handled by AtomisticModel
-        outputs = self._model(
-            [input_system],
-            run_options,
-            check_consistency=self.parameters["check_consistency"],
-        )
-        energy = outputs[self._energy_key]
-
-        with record_function("MetatomicCalculator::sum_energies"):
-            if run_options.outputs[self._energy_key].sample_kind == "atom":
-                assert len(energy) == 1
-                assert energy.sample_names == ["system", "atom"]
-                assert torch.all(energy.block().samples["system"] == 0)
-                energies = energy
-                assert energies.block().values.shape == (len(atoms), 1)
-
-                energy = mts.sum_over_samples(energy, sample_names=["atom"])
-
-            assert len(energy.block().gradients_list()) == len(explicit_gradients)
-            assert energy.block().values.shape == (1, 1)
-
-        with record_function("ASECalculator::uncertainty_warning"):
-            if calculate_energy and self._calculate_uncertainty:
-                uncertainty = outputs[self._energy_uq_key].block().values
-                assert uncertainty.shape == (len(atoms), 1)
-                uncertainty = uncertainty.detach().cpu().numpy()
-
-                threshold = self.parameters["uncertainty_threshold"]
-                if np.any(uncertainty > threshold):
-                    warnings.warn(
-                        "Some of the atomic energy uncertainties are larger than the "
-                        f"threshold of {threshold} eV. The prediction is above the "
-                        f"threshold for atoms {np.where(uncertainty > threshold)[0]}.",
-                        stacklevel=2,
-                    )
-
-        if do_backward:
-            if energy.block().values.grad_fn is None:
-                # did the user actually request a gradient, or are we trying to
-                # compute one just for efficiency?
-                if (do_backward_for_forces and "forces" in properties) or (
-                    do_backward_for_stress and "stress" in properties
-                ):
-                    # the user asked for it, let it fail below
-                    pass
-                else:
-                    # Drop only unavailable opportunistic derivatives. Explicit
-                    # gradients and non-conservative outputs remain usable.
-                    do_backward = False
-                    calculate_forces &= not do_backward_for_forces
-                    calculate_stress &= not do_backward_for_stress
-
-        with record_function("MetatomicCalculator::run_backward"):
-            if do_backward:
-                energy.block().values.backward()
-
-        with record_function("MetatomicCalculator::convert_outputs"):
-            self.results = {}
-
-            if calculate_energies:
-                energies_values = energies.block().values.detach().reshape(-1)
-                atom_indexes = energies.block().samples.column("atom")
-                result = torch.zeros_like(energies_values)
-                result.index_add_(0, atom_indexes, energies_values)
-                self.results["energies"] = result.cpu().double().numpy()
-
-            if calculate_energy:
-                energy_values = energy.block().values.detach()
-                energy_values = energy_values.cpu().double()
-                self.results["energy"] = energy_values.numpy()[0, 0]
-
-            if calculate_forces:
-                if self._nc_forces:
-                    forces_values = outputs[self._nc_forces_key].block().values.detach()
-                    # remove any spurious net force
-                    forces_values = forces_values - forces_values.mean(
-                        dim=0, keepdim=True
-                    )
-                elif "positions" in explicit_gradients:
-                    gradient = energy.block().gradient("positions")
-                    forces_values = torch.zeros_like(positions)
-                    forces_values.index_add_(
-                        0, gradient.samples.column("atom"), -gradient.values[..., 0]
-                    )
-                else:
-                    forces_values = -system.positions.grad
-                forces_values = forces_values.reshape(-1, 3)
-                forces_values = forces_values.detach().cpu().double()
-                self.results["forces"] = forces_values.numpy()
-
-            if calculate_stress:
-                if self._nc_stress:
-                    stress_values = outputs[self._nc_stress_key].block().values.detach()
-                elif "strain" in explicit_gradients:
-                    gradient = energy.block().gradient("strain")
-                    stress_values = gradient.values / atoms.cell.volume
-                else:
-                    stress_values = strain.grad / atoms.cell.volume
-                stress_values = stress_values.reshape(3, 3)
-                stress_values = stress_values.detach().cpu().double()
-                self.results["stress"] = _full_3x3_to_voigt_6_stress(
-                    stress_values.numpy()
-                )
-
-            self.additional_outputs = {}
-            for name in self._additional_output_requests:
-                self.additional_outputs[name] = outputs[name]
-
-    def _explicit_energy_gradients(self, forces: bool, stress: bool) -> List[str]:
-        """Gradients of the energy to request from the model for the ``forces`` and
-        ``stress``, instead of computing them with a backward pass."""
-        gradients = []
-        if forces and "positions" in self._energy_explicit_gradients:
-            gradients.append("positions")
-        if stress and "strain" in self._energy_explicit_gradients:
-            gradients.append("strain")
-        return gradients
-
     def compute_energy(
-        self,
-        atoms: Union[ase.Atoms, List[ase.Atoms]],
-        compute_forces_and_stresses: bool = False,
-        *,
-        per_atom: bool = False,
-    ) -> Dict[str, Union[Union[float, np.ndarray], List[Union[float, np.ndarray]]]]:
-        """
-        Compute the energy of the given ``atoms``.
-
-        Energies are computed in eV, forces in eV/Å, and stresses in 3x3 tensor format
-        and in units of eV/Å^3.
-
-        :param atoms: :py:class:`ase.Atoms`, or list of :py:class:`ase.Atoms`, on which
-            to run the model
-        :param compute_forces_and_stresses: if ``True``, the model will also compute
-            forces and stresses. IMPORTANT: stresses will only be computed if all
-            provided systems have periodic boundary conditions in all directions.
-        :param per_atom: if ``True``, the per-atom energies will also be
-            computed.
-        :return: A dictionary with the computed properties. The dictionary will contain
-            the ``energy`` as a float. If ``compute_forces_and_stresses`` is True,
-            the ``forces`` and ``stress`` will also be included as numpy arrays.
-            If ``per_atom`` is True, the ``energies`` key will also be present,
-            containing the per-atom energies as a numpy array.
-            In case of a list of :py:class:`ase.Atoms`, the dictionary values will
-            instead be lists of the corresponding properties, in the same format.
-        """
-        if self._energy_key is None:
-            raise ValueError(
-                "This calculator does not support energy computation because "
-                "the underlying model does not have an energy output"
-            )
-
-        if isinstance(atoms, ase.Atoms):
-            atoms_list = [atoms]
-            was_single = True
-        else:
-            atoms_list = atoms
-            was_single = False
-
-        properties = ["energy"]
-        energy_per_atom = False
-        if per_atom:
-            energy_per_atom = True
-            properties.append("energies")
-
-        outputs = self._ase_properties_to_metatensor_outputs(
-            properties=properties,
-            calculate_forces=compute_forces_and_stresses,
-            calculate_stress=compute_forces_and_stresses,
-            calculate_stresses=False,
-        )
-
-        explicit_gradients = []
-        if compute_forces_and_stresses and not per_atom:
-            explicit_gradients = self._explicit_energy_gradients(
-                not self._nc_forces, not self._nc_stress
-            )
-        outputs[self._energy_key].explicit_gradients = explicit_gradients
-        backward_for_forces = (
-            compute_forces_and_stresses
-            and not self._nc_forces
-            and "positions" not in explicit_gradients
-        )
-        backward_for_stress = (
-            compute_forces_and_stresses
-            and not self._nc_stress
-            and "strain" not in explicit_gradients
-        )
-
-        systems = []
-        if compute_forces_and_stresses:
-            strains = []
-        for atoms in atoms_list:
-            types, positions, cell, pbc = _ase_to_torch_data(
-                atoms=atoms, dtype=self._dtype, device=self._device
-            )
-            if backward_for_forces:
-                positions.requires_grad_(True)
-
-            if backward_for_stress:
-                strain = torch.eye(
-                    3, requires_grad=True, device=self._device, dtype=self._dtype
-                )
-                positions = positions @ strain
-                if backward_for_forces:
-                    positions.retain_grad()
-                cell = cell @ strain
-                strains.append(strain)
-            system = System(types, positions, cell, pbc)
-            self._add_requested_inputs(atoms, system)
-            systems.append(system)
-
-        # Compute the neighbors lists requested by the model
-        input_systems = self._nl_calculators.compute(systems=systems)
-
-        predictions = self._model(
-            systems=input_systems,
-            options=ModelEvaluationOptions(length_unit="angstrom", outputs=outputs),
-            check_consistency=self.parameters["check_consistency"],
-        )
-        energies = predictions[self._energy_key]
-
-        if energy_per_atom:
-            # Get per-atom energies
-            sorted_block = mts.sort_block(energies.block(), axes="samples")
-            energies_values = sorted_block.values.detach().reshape(-1)
-
-            split_sizes = [len(system) for system in systems]
-            atom_indices = sorted_block.samples.column("atom")
-            energies_values = torch.split(energies_values, split_sizes, dim=0)
-            split_atom_indices = torch.split(atom_indices, split_sizes, dim=0)
-            split_energies = []
-            for atom_indices, values in zip(
-                split_atom_indices, energies_values, strict=True
-            ):
-                split_energy = torch.zeros(
-                    len(atom_indices), dtype=values.dtype, device=values.device
-                )
-                split_energy.index_add_(0, atom_indices, values)
-                split_energies.append(split_energy)
-
-            total_energy = (
-                mts.sum_over_samples(energies, ["atom"])
-                .block()
-                .values.detach()
-                .cpu()
-                .double()
-                .numpy()
-                .flatten()
-                .tolist()
-            )
-            results_as_numpy_arrays = {
-                "energy": total_energy,
-                "energies": [e.cpu().double().numpy() for e in split_energies],
-            }
-        else:
-            results_as_numpy_arrays = {
-                "energy": energies.block()
-                .values.squeeze(-1)
-                .detach()
-                .cpu()
-                .double()
-                .numpy(),
-            }
-
-        if compute_forces_and_stresses:
-            # Run backward if any output still requires autograd
-            if backward_for_forces or backward_for_stress:
-                energy_tensor = energies.block().values
-                energy_tensor.backward(torch.ones_like(energy_tensor))
-
-            if self._nc_forces:
-                forces_values = (
-                    predictions[self._nc_forces_key]
-                    .block()
-                    .values.squeeze(-1)
-                    .detach()
-                    .cpu()
-                    .numpy()
-                )
-                # all the forces are concatenated in a single array, so we need to
-                # split them into the original systems
-                split_sizes = [len(system) for system in systems]
-                split_indices = np.cumsum(split_sizes[:-1])
-                forces_values = np.split(forces_values, split_indices, axis=0)
-                # remove net forces
-                results_as_numpy_arrays["forces"] = [
-                    f - f.mean(axis=0, keepdims=True) for f in forces_values
-                ]
-            elif "positions" in explicit_gradients:
-                gradient = energies.block().gradient("positions")
-                gradient_systems = gradient.samples.column("system")
-                forces = []
-                for system_index, system in enumerate(systems):
-                    mask = gradient_systems == system_index
-                    system_forces = torch.zeros_like(system.positions)
-                    system_forces.index_add_(
-                        0,
-                        gradient.samples.column("atom")[mask],
-                        -gradient.values[mask][..., 0],
-                    )
-                    forces.append(system_forces.detach().cpu().numpy())
-                results_as_numpy_arrays["forces"] = forces
-            else:
-                results_as_numpy_arrays["forces"] = [
-                    -system.positions.grad.cpu().numpy() for system in systems
-                ]
-
-            if all(atoms.pbc.all() for atoms in atoms_list):
-                if self._nc_stress:
-                    results_as_numpy_arrays["stress"] = [
-                        s
-                        for s in predictions[self._nc_stress_key]
-                        .block()
-                        .values.squeeze(-1)
-                        .detach()
-                        .cpu()
-                        .numpy()
-                    ]
-                elif "strain" in explicit_gradients:
-                    # the gradient samples refer to rows of the energy values
-                    gradient = energies.block().gradient("strain")
-                    values_systems = energies.block().samples.column("system")
-                    gradient_systems = values_systems[gradient.samples.column("sample")]
-                    results_as_numpy_arrays["stress"] = [
-                        gradient.values[gradient_systems == system_index][0, ..., 0]
-                        .detach()
-                        .cpu()
-                        .numpy()
-                        / atoms.cell.volume
-                        for system_index, atoms in enumerate(atoms_list)
-                    ]
-                else:
-                    results_as_numpy_arrays["stress"] = [
-                        strain.grad.cpu().numpy() / atoms.cell.volume
-                        for strain, atoms in zip(strains, atoms_list, strict=True)
-                    ]
-        if was_single:
-            for key, value in results_as_numpy_arrays.items():
-                results_as_numpy_arrays[key] = value[0]
-        return results_as_numpy_arrays
-
-    def _add_requested_inputs(self, atoms: ase.Atoms, system: System) -> None:
-        """Add model-requested inputs to ``system``, raising if one cannot be built."""
-        requested_inputs = self._model.requested_inputs(use_new_names=True)
-        for name, option in requested_inputs.items():
-            input_tensormap = _get_ase_input(
-                atoms, name, option, dtype=self._dtype, device=self._device
-            )
-            system.add_data(name, input_tensormap)
-
-    def _ase_properties_to_metatensor_outputs(
-        self,
-        properties,
-        *,
-        calculate_forces,
-        calculate_stress,
-        calculate_stresses,
+        self, atoms, compute_forces_and_stresses=False, *, per_atom=False
     ):
-        energy_properties = []
-        for p in properties:
-            if p in ["energy", "energies", "forces", "stress", "stresses"]:
-                energy_properties.append(p)
-            else:
-                raise PropertyNotImplementedError(
-                    f"property '{p}' it not yet supported by this calculator, "
-                    "even if it might be supported by the model"
-                )
-
-        metatensor_outputs = {}
-
-        # Only add energy output if the model supports it
-        if self._energy_key is not None:
-            output = ModelOutput(
-                unit="ev",
-                explicit_gradients=[],
-            )
-
-            if "energies" in properties or "stresses" in properties:
-                output.sample_kind = "atom"
-            else:
-                output.sample_kind = "system"
-
-            metatensor_outputs[self._energy_key] = output
-        if calculate_forces and self._nc_forces:
-            metatensor_outputs[self._nc_forces_key] = ModelOutput(
-                unit="eV/Angstrom",
-                sample_kind="atom",
-            )
-
-        if calculate_stress and self._nc_stress:
-            metatensor_outputs[self._nc_stress_key] = ModelOutput(
-                unit="eV/Angstrom^3",
-                sample_kind="system",
-            )
-
-        if calculate_stresses and (self._nc_forces or self._nc_stress):
-            raise NotImplementedError(
-                "non conservative, per-atom stress is not yet implemented"
-            )
-
-        available_outputs = self._model.capabilities().outputs
-        for key in metatensor_outputs:
-            if key not in available_outputs:
-                raise ValueError(f"this model does not support '{key}' output")
-
-        return metatensor_outputs
-
-
-def _get_ase_input(
-    atoms: ase.Atoms,
-    name: str,
-    options: ModelOutput,
-    dtype: torch.dtype,
-    device: torch.device,
-) -> "TensorMap":
-    if options.sample_kind == "atom":
-        if name.startswith("ase::arrays::"):
-            array_name = name[len("ase::arrays::") :]
-            if array_name in atoms.arrays:
-                values = atoms.arrays[array_name]
-                infos = {
-                    "unit": "",
-                    "properties_name": "_",
-                }
-            else:
-                raise ValueError(
-                    f"The model requested '{name}' as input, but no array with name "
-                    f"'{array_name}' was found in the ASE Atoms object."
-                )
-
-        elif name not in PER_ATOM_QUANTITIES:
+        if not self._has_energy():
             raise ValueError(
-                f"The model requested '{name}', which is not available in `ase`."
+                "This calculator does not support energy computation because the "
+                "underlying model does not have an energy output"
             )
-
-        else:
-            infos = PER_ATOM_QUANTITIES[name]
-            values = infos["getter"](atoms)
-        if values.shape[0] != len(atoms):
-            raise NotImplementedError(
-                f"The model requested the '{name}' input, "
-                f"but the data is not per-atom (shape {values.shape}). "
-            )
-
-        samples = Labels(
-            ["system", "atom"],
-            torch.vstack(
-                [torch.full((values.shape[0],), 0), torch.arange(values.shape[0])]
-            ).T,
-            assume_unique=True,
-        )
-    elif options.sample_kind == "system":
-        if name.startswith("ase::info::"):
-            info_name = name[len("ase::info::") :]
-            if info_name in atoms.info:
-                values = np.array([float(atoms.info[info_name])])
-                infos = {
-                    "unit": "",
-                    "properties_name": "_",
-                }
-            else:
-                raise ValueError(
-                    f"The model requested '{name}' as input, but no info with name "
-                    f"'{info_name}' was found in the ASE Atoms object."
-                )
-
-        elif name not in PER_SYSTEM_QUANTITIES:
-            raise ValueError(
-                f"The model requested '{name}', which is not available in `ase`."
-            )
-        else:
-            infos = PER_SYSTEM_QUANTITIES[name]
-            values = infos["getter"](atoms)
-        if values.shape[0] != 1:
-            raise NotImplementedError(
-                f"The model requested the '{name}' input, "
-                f"but the data is not per-system (shape {values.shape}). "
-            )
-
-        samples = Labels(
-            ["system"], torch.zeros((1, 1), dtype=torch.int32), assume_unique=True
-        )
-    else:
-        raise ValueError(
-            f"unexpected sample kind for input '{name}': {options.sample_kind}"
-        )
-
-    values = torch.tensor(values, dtype=dtype)
-    components = []
-    if len(values.shape) == 2:
-        if values.shape[1] == 3:
-            components.append(
-                Labels(["xyz"], torch.arange(values.shape[1]).reshape(-1, 1))
-            )
-        else:
-            raise ValueError(
-                f"unexpected number of components for '{name}': {values.shape[1]}"
-            )
-    else:
-        if len(values.shape) != 1:
-            raise ValueError(
-                f"unexpected shape for '{name}': {values.shape}, expected "
-                "(n_samples) or (n_samples, 3)"
-            )
-
-    block = TensorBlock(
-        values=values[..., None],
-        samples=samples,
-        components=components,
-        properties=Labels([infos["properties_name"]], torch.tensor([[0]])),
-    )
-
-    tensor = TensorMap(Labels(["_"], torch.tensor([[0]])), [block])
-
-    tensor.set_info("unit", infos["unit"])
-
-    tensor = tensor.to(dtype=dtype, device=device)
-    return tensor
-
-
-def _ase_to_torch_data(atoms, dtype, device):
-    """Get the positions, cell and pbc from ASE atoms as torch tensors"""
-
-    types = torch.from_numpy(atoms.numbers).to(dtype=torch.int32, device=device)
-    positions = torch.from_numpy(atoms.positions).to(dtype=dtype).to(device=device)
-    cell = torch.zeros((3, 3), dtype=dtype, device=device)
-    pbc = torch.tensor(atoms.pbc, dtype=torch.bool, device=device)
-
-    cell[pbc] = torch.tensor(atoms.cell[atoms.pbc], dtype=dtype, device=device)
-
-    return types, positions, cell, pbc
+        single = isinstance(atoms, ase.Atoms)
+        atoms_list = [atoms] if single else list(atoms)
+        if not atoms_list:
+            empty = {"energy": []}
+            if per_atom:
+                empty["energies"] = []
+            if compute_forces_and_stresses:
+                empty["forces"] = []
+                empty["stress"] = []
+            return empty
+        properties = ["energy"] + (["energies"] if per_atom else [])
+        if compute_forces_and_stresses:
+            properties.append("forces")
+            if all(a.pbc.all() for a in atoms_list):
+                properties.append("stress")
+        requests = self._requests(properties)
+        predictions = self.run_model(atoms_list, requests)
+        results = self._results(predictions, atoms_list)
+        return {k: v[0] for k, v in results.items()} if single else results

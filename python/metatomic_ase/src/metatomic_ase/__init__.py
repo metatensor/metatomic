@@ -1,4 +1,4 @@
-from ._interface import MetatomicCalculator
+from ._calculator import MetatomicCalculator
 from ._model import ASEModel
 
 
