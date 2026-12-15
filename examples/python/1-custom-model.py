@@ -25,21 +25,18 @@ import metatomic
 # ---------------------------
 #
 # The energy is a sum over all pairs of atoms closer than the cutoff, shifted to be
-# zero at the cutoff. We use lengths in Angstrom and energies in kJ/mol. Both models
-# need the same half pair list, containing each pair once.
+# zero at the cutoff. We use lengths in Angstrom and energies in kJ/mol, with the
+# parameters of argon. Both models take ``sigma``, ``epsilon`` and the cutoff as
+# parameters, and need a half pair list, containing each pair once.
 
 SIGMA = 3.405
 EPSILON = 0.997
 CUTOFF = 7.0
 
-PAIRS = metatomic.PairListOptions(cutoff=CUTOFF, full_list=False, strict=True)
 
+def lennard_jones(distances, sigma, epsilon):
+    return 4 * epsilon * ((sigma / distances) ** 12 - (sigma / distances) ** 6)
 
-def lennard_jones(distances):
-    return 4 * EPSILON * ((SIGMA / distances) ** 12 - (SIGMA / distances) ** 6)
-
-
-SHIFT = lennard_jones(CUTOFF)
 
 # %%
 #
@@ -57,6 +54,20 @@ SHIFT = lennard_jones(CUTOFF)
 
 
 class NumpyLennardJones(metatomic.NumpyModel):
+    def __init__(self, sigma, epsilon, cutoff):
+        super().__init__()
+
+        self._sigma = sigma
+        self._epsilon = epsilon
+        self._cutoff = cutoff
+        self._shift = lennard_jones(cutoff, sigma, epsilon)
+
+        self._pairs = metatomic.PairListOptions(
+            cutoff=cutoff,
+            full_list=False,
+            strict=True,
+        )
+
     def capabilities(self):
         energy = metatomic.Quantity(
             name="energy",
@@ -67,7 +78,7 @@ class NumpyLennardJones(metatomic.NumpyModel):
 
         return metatomic.ModelCapabilities(
             atomic_types=[18],
-            interaction_range=CUTOFF,
+            interaction_range=self._cutoff,
             length_unit="angstrom",
             supported_devices=["cpu"],
             dtype="float64",
@@ -78,7 +89,7 @@ class NumpyLennardJones(metatomic.NumpyModel):
         return metatomic.ModelMetadata(name="Lennard-Jones argon (NumPy)")
 
     def requested_pair_lists(self, requested_outputs):
-        return [PAIRS]
+        return [self._pairs]
 
     def execute_inner(self, systems, selected_atoms, requested_outputs):
         if selected_atoms is not None:
@@ -88,19 +99,20 @@ class NumpyLennardJones(metatomic.NumpyModel):
         gradients = []
 
         for system in systems:
-            pairs = system.pairs(PAIRS)
+            pairs = system.pairs(self._pairs)
             first_atom = pairs.samples.column("first_atom")
             second_atom = pairs.samples.column("second_atom")
 
             vectors = pairs.values.reshape(-1, 3)
             distances = np.linalg.norm(vectors, axis=1)
 
-            energies.append(np.sum(lennard_jones(distances) - SHIFT))
+            pair_energies = lennard_jones(distances, self._sigma, self._epsilon)
+            energies.append(np.sum(pair_energies - self._shift))
 
             # derivative of the pair energy with respect to the distance
-            repulsion = 12 * SIGMA**12 / distances**13
-            attraction = 6 * SIGMA**6 / distances**7
-            derivatives = 4 * EPSILON * (attraction - repulsion)
+            repulsion = 12 * self._sigma**12 / distances**13
+            attraction = 6 * self._sigma**6 / distances**7
+            derivatives = 4 * self._epsilon * (attraction - repulsion)
 
             # and with respect to the pair vector
             pair_gradients = (derivatives / distances)[:, None] * vectors
@@ -156,12 +168,26 @@ class NumpyLennardJones(metatomic.NumpyModel):
 
 
 class TorchLennardJones(metatomic.TorchModel):
+    def __init__(self, sigma, epsilon, cutoff):
+        super().__init__()
+
+        self._sigma = sigma
+        self._epsilon = epsilon
+        self._cutoff = cutoff
+        self._shift = lennard_jones(cutoff, sigma, epsilon)
+
+        self._pairs = metatomic.PairListOptions(
+            cutoff=cutoff,
+            full_list=False,
+            strict=True,
+        )
+
     def capabilities(self):
         energy = metatomic.Quantity(name="energy", unit="kJ/mol", sample_kind="system")
 
         return metatomic.ModelCapabilities(
             atomic_types=[18],
-            interaction_range=CUTOFF,
+            interaction_range=self._cutoff,
             length_unit="angstrom",
             supported_devices=["cpu"],
             dtype="float64",
@@ -172,7 +198,7 @@ class TorchLennardJones(metatomic.TorchModel):
         return metatomic.ModelMetadata(name="Lennard-Jones argon (PyTorch)")
 
     def requested_pair_lists(self, requested_outputs):
-        return [PAIRS]
+        return [self._pairs]
 
     def forward(self, systems, selected_atoms, outputs):
         if selected_atoms is not None:
@@ -180,10 +206,11 @@ class TorchLennardJones(metatomic.TorchModel):
 
         energies = []
         for system in systems:
-            vectors = system.pairs(PAIRS).values.reshape(-1, 3)
+            vectors = system.pairs(self._pairs).values.reshape(-1, 3)
             distances = torch.linalg.norm(vectors, dim=1)
 
-            energies.append(torch.sum(lennard_jones(distances) - SHIFT))
+            pair_energies = lennard_jones(distances, self._sigma, self._epsilon)
+            energies.append(torch.sum(pair_energies - self._shift))
 
         device = systems[0].positions.device
         system_indices = torch.arange(len(systems), dtype=torch.int32, device=device)
@@ -209,7 +236,8 @@ class TorchLennardJones(metatomic.TorchModel):
 # ------------------
 #
 # We run both models the same way an engine would, on a box of argon with randomly
-# displaced atoms. The pair list is computed with `vesin`_.
+# displaced atoms. The engine asks the model which pair lists it needs, and computes
+# them with `vesin`_.
 #
 # .. _vesin: https://luthaf.fr/vesin/
 
@@ -217,8 +245,11 @@ atoms = ase.build.bulk("Ar", "fcc", a=5.26, cubic=True) * 3
 atoms.rattle(stdev=0.1, seed=0)
 
 
-def compute_pairs(atoms):
-    neighbor_list = vesin.NeighborList(cutoff=PAIRS.cutoff, full_list=PAIRS.full_list)
+def compute_pairs(atoms, options):
+    neighbor_list = vesin.NeighborList(
+        cutoff=options.cutoff,
+        full_list=options.full_list,
+    )
 
     i, j, shifts, vectors = neighbor_list.compute(
         points=atoms.positions,
@@ -241,6 +272,13 @@ def compute_pairs(atoms):
 
 
 def run(model):
+    energy = metatomic.Quantity(
+        name="energy",
+        unit="kJ/mol",
+        sample_kind="system",
+        gradients=["positions"],
+    )
+
     system = metatomic.System(
         types=atoms.numbers.astype(np.int32),
         positions=atoms.positions,
@@ -248,14 +286,9 @@ def run(model):
         pbc=atoms.pbc,
         length_unit="angstrom",
     )
-    system.add_pairs(PAIRS, compute_pairs(atoms))
 
-    energy = metatomic.Quantity(
-        name="energy",
-        unit="kJ/mol",
-        sample_kind="system",
-        gradients=["positions"],
-    )
+    for options in model.requested_pair_lists([energy]):
+        system.add_pairs(options, compute_pairs(atoms, options))
 
     outputs = metatomic.execute_model(
         model,
@@ -268,8 +301,8 @@ def run(model):
     return outputs[0].to(array_backend="numpy").block()
 
 
-numpy_energy = run(NumpyLennardJones())
-torch_energy = run(TorchLennardJones())
+numpy_energy = run(NumpyLennardJones(sigma=SIGMA, epsilon=EPSILON, cutoff=CUTOFF))
+torch_energy = run(TorchLennardJones(sigma=SIGMA, epsilon=EPSILON, cutoff=CUTOFF))
 
 print("energy:", numpy_energy.values[0, 0], "kJ/mol")
 
@@ -290,7 +323,8 @@ assert np.allclose(
 #
 # Python engines use these models directly, as we did above. Engines in other
 # languages load them with the Python plugin, from a script that defines the model
-# class and creates a ``model`` variable, such as ``model = NumpyLennardJones()``:
+# class and creates a ``model`` variable, such as
+# ``model = NumpyLennardJones(sigma=3.405, epsilon=0.997, cutoff=7.0)``:
 #
 # .. code-block:: python
 #
