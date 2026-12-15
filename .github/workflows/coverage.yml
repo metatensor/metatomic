@@ -19,6 +19,9 @@ jobs:
       COVERAGE_DIR: ${{ github.workspace }}/target/llvm-cov-target
     steps:
       - uses: actions/checkout@v7
+        with:
+          # the full history gives the right metatomic-torch version
+          fetch-depth: 0
 
       - name: setup LLVM
         run: |
