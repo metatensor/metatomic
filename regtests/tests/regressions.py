@@ -17,6 +17,7 @@ CASE_IDS = [os.path.basename(os.path.dirname(case)) for case in CASES]
 sys.path.append(ROOT)
 
 import metatomic_regtest  # noqa E401
+from metatomic_regtest import engine  # noqa E401
 
 
 def _print_block_mismatches(prefix, block, expected_block, rtol, atol, max_elements):
@@ -107,8 +108,9 @@ def _print_mismatches(name, actual, expected, rtol, atol, max_elements=5):
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
 def test_regression(case):
     input = metatomic_regtest.load_input(case)
-    model = metatomic_regtest.load_model(input.model)
-    outputs = metatomic_regtest.run_model(model, input)
+
+    model = engine.load_model(input.model)
+    outputs = engine.run_model(model, input)
     expected = metatomic_regtest.load_expected(input)
 
     for name in input.outputs:
