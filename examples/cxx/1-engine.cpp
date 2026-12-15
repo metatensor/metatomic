@@ -1,4 +1,4 @@
-// .. _cxx-tutorial-load-model:
+// .. _cxx-tutorial-engine:
 //
 // Loading and running an external model
 // =====================================
@@ -9,6 +9,7 @@
 // Lennard-Jones plugin distributed with metatomic, but the same code works
 // with any other plugin and model.
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -29,7 +30,10 @@
 // Metatomic takes the atomic data as `DLPack`_ tensors. Here we create them
 // from a ``std::vector`` with metatensor's ``SimpleDataArray``. This copies the
 // data, the :ref:`C tutorial <c-tutorial-create-system>` shows how to create
-// DLPack tensors pointing directly to the engine's own memory instead.
+// DLPack tensors pointing directly to the engine's own memory instead. Engines
+// storing their data in Kokkos views can use ``metatensor::KokkosDataArray``
+// from ``metatensor/kokkos.hpp``, which wraps a view without copying it, also
+// on GPUs.
 //
 // .. _DLPack: https://dmlc.github.io/dlpack/latest/
 
@@ -62,8 +66,8 @@ int main() {
 //
 // :cpp:func:`metatomic::load_plugin` opens a shared library and registers the
 // plugin it contains. A real engine would get the path to the plugin from its
-// input file. Here, ``LJ_PLUGIN_PATH`` is set by the build system of this
-// example.
+// input file. Here, ``LJ_PLUGIN_PATH`` is a string set by the build system of
+// this example.
 
 metatomic::load_plugin(LJ_PLUGIN_PATH);
 
@@ -187,16 +191,22 @@ auto system = metatomic::System(
 // Most models need a list of all pairs of atoms closer than some cutoff, also
 // called a neighbor list, which the engine must compute. The model says which
 // pair lists it needs with :cpp:class:`metatomic::PairListOptions`, giving the
-// cutoff in the model's length unit, and whether the list is full (both
-// ``i-j`` and ``j-i`` pairs) or half (only one of them).
+// cutoff, and whether the list is full (both ``i-j`` and ``j-i`` pairs) or half
+// (only one of them). The cutoff is in the model's length unit, the engine
+// converts it to its own unit with :cpp:func:`metatomic::unit_conversion_factor`.
 //
 // Here we check every pair of atoms, which is fine for a few atoms. Since the
 // system is not periodic, all cell shifts are zero. The pairs are stored in a
 // metatensor ``TensorBlock``, where each sample gives the two atoms and the
 // cell shift, and each value row the vector from the first atom to the second.
 
+auto cutoff_conversion = metatomic::unit_conversion_factor(
+    capabilities.length_unit(),
+    "Angstrom"
+);
+
 for (const auto& pair_options: model.requested_pair_lists(requested_outputs)) {
-    auto cutoff = pair_options.cutoff();
+    auto cutoff = pair_options.cutoff() * cutoff_conversion;
 
     auto pair_samples = std::vector<int32_t>();
     auto pair_vectors = std::vector<double>();
@@ -213,7 +223,7 @@ for (const auto& pair_options: model.requested_pair_lists(requested_outputs)) {
             }
 
             auto distance_squared = 0.0;
-            auto vector = std::vector<double>(3);
+            auto vector = std::array<double, 3>{};
             for (size_t xyz = 0; xyz < 3; xyz++) {
                 vector[xyz] = positions[3 * j + xyz] - positions[3 * i + xyz];
                 distance_squared += vector[xyz] * vector[xyz];
@@ -269,7 +279,9 @@ for (const auto& pair_options: model.requested_pair_lists(requested_outputs)) {
 // :cpp:func:`metatomic::execute_model` runs the model on a list of systems.
 // ``check_consistency`` makes metatomic check the data going in and out of the
 // model, which is slower but catches errors while developing the engine
-// integration.
+// integration. The last argument is the GPU stream on which the data of the
+// systems is ready, and on which the outputs will be ready. ``std::nullopt``
+// runs the model synchronously, which is what we want with data on the CPU.
 
 auto systems = std::vector<metatomic::System>();
 systems.push_back(std::move(system));
@@ -279,7 +291,8 @@ auto outputs = metatomic::execute_model(
     systems,
     /*selected_atoms=*/std::nullopt,
     requested_outputs,
-    /*check_consistency=*/true
+    /*check_consistency=*/true,
+    /*stream=*/std::nullopt
 );
 
 // %%

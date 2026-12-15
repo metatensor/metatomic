@@ -5,7 +5,7 @@ Custom models are defined in C++ by inheriting from :cpp:class:`metatomic::BaseM
 and implementing its virtual functions. Models loaded from a plugin (see
 :cpp:func:`metatomic::load_model`) are represented by
 :cpp:class:`metatomic::ExternalModel`. All models are executed through
-:cpp:func:`metatomic::execute_model`. See :ref:`this tutorial <cxx-tutorial-load-model>`
+:cpp:func:`metatomic::execute_model`. See :ref:`this tutorial <cxx-tutorial-engine>`
 for an example loading and running a model.
 
 --------------------------------------------------------------------------------

@@ -5,7 +5,7 @@ In metatomic, models are provided by plugins, which are shared libraries registe
 metatomic at runtime. Simulation engines load plugins with
 :cpp:func:`metatomic::load_plugin`, and then load models from any of the registered
 plugins with :cpp:func:`metatomic::load_model`. See :ref:`this tutorial
-<cxx-tutorial-load-model>` for an example.
+<cxx-tutorial-engine>` for an example.
 
 .. doxygenfunction:: metatomic::load_plugin
 
