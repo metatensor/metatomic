@@ -65,6 +65,9 @@ jobs:
 
       - name: run metatomic-torch Python tests
         run: |
+          # rust tests built metatomic-torch here without the coverage flags
+          rm -rf python/metatomic_torch/build
+
           tox -e torch-tests
         env:
           PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
