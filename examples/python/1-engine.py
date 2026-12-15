@@ -90,9 +90,14 @@ assert model.requested_inputs(requested_outputs) == []
 # called neighbor lists, which the engine must compute. The model describes them
 # with :py:class:`metatomic.PairListOptions`, giving the cutoff and whether the
 # list is full (both ``i-j`` and ``j-i`` pairs) or half (only one of them). These
-# options do not change during the simulation, so we ask for them once.
+# options do not change during the simulation, so we ask for them once. The cutoff
+# is in the model's length unit, which we convert to the engine's unit (Angstrom).
 
 pair_lists = model.requested_pair_lists(requested_outputs)
+
+cutoff_conversion = metatomic.unit_conversion_factor(
+    model.capabilities().length_unit, "Angstrom"
+)
 
 # %%
 #
@@ -143,7 +148,7 @@ pbc = np.array([True, True, True])
 
 def compute_pairs(positions, options):
     neighbor_list = vesin.NeighborList(
-        cutoff=options.cutoff,
+        cutoff=options.cutoff * cutoff_conversion,
         full_list=options.full_list,
     )
 
@@ -157,6 +162,8 @@ def compute_pairs(positions, options):
     samples = Labels(
         ["first_atom", "second_atom", "cell_shift_a", "cell_shift_b", "cell_shift_c"],
         np.column_stack([i, j, shifts]).astype(np.int32),
+        # do not check for uniqueness, the pair list should already be unique
+        assume_unique=True,
     )
 
     return TensorBlock(
