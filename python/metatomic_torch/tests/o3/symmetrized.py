@@ -410,6 +410,11 @@ class _O3PolynomialSectorModel(torch.nn.Module):
 class _AtomFeatureModel(torch.nn.Module):
     """Return one component-less per-atom feature that is not O(3) invariant."""
 
+    def __init__(self, shuffle: bool = False):
+        super().__init__()
+        # list the atoms of every other system in reverse order
+        self.shuffle = shuffle
+
     def forward(
         self,
         systems: List[System],
@@ -420,7 +425,10 @@ class _AtomFeatureModel(torch.nn.Module):
         values: List[torch.Tensor] = []
         samples: List[torch.Tensor] = []
         for system_index, system in enumerate(systems):
-            for atom_index in range(len(system)):
+            atoms = list(range(len(system)))
+            if self.shuffle and system_index % 2 == 1:
+                atoms.reverse()
+            for atom_index in atoms:
                 values.append(system.positions[atom_index, 0].reshape(1))
                 samples.append(
                     torch.tensor(
@@ -1174,11 +1182,16 @@ class TestSymmetrizedModelForward:
             atol=1.0e-12,
         )
 
-    def test_component_less_output_averages_and_measures_invariance(self):
-        """Features have no spherical character: plain mean, invariance variance."""
+    @pytest.mark.parametrize("shuffle", [False, True])
+    def test_component_less_output_averages_and_measures_invariance(self, shuffle):
+        """Features have no spherical character: plain mean, invariance variance.
+
+        With ``shuffle``, rotated copies list their atoms in different orders,
+        and must still be averaged atom by atom.
+        """
         system = _forward_test_system([[1.0, 2.0, 3.0], [0.0, 1.0, 0.0]])
         model = SymmetrizedModel(
-            _AtomFeatureModel(),
+            _AtomFeatureModel(shuffle),
             max_angular_momentum_target=0,
             max_angular_momentum_grid=2,
             batch_size=5,
