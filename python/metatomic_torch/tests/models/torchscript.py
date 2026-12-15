@@ -623,9 +623,7 @@ def test_plugin_device(tmp_path, system, device):
         gradients=["positions", "strain"],
     )
 
-    (energy,) = execute_model(
-        model, [system], [energy_request], check_consistency=True
-    )
+    (energy,) = execute_model(model, [system], [energy_request], check_consistency=True)
     # the outputs have the same device as the systems
     check_outputs(energy, system, "cpu")
 
