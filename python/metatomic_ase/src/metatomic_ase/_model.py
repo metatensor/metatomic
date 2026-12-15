@@ -21,7 +21,7 @@ class ASEModel(NumpyModel):
 
     The calculator computes its own neighbor lists, so this model does not request
     any pair list from the engine. Computing the energy of only some atoms with
-    ``selected_atoms`` is not supported.
+    ``selected_atoms`` (which is used among other for domain decomposition in LAMMPS) is not supported.
 
     .. code-block:: python
 
