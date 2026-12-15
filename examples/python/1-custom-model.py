@@ -6,8 +6,8 @@ Defining a custom model
 
 This tutorial shows how to define a new metatomic model in Python, first with
 :py:class:`metatomic.NumpyModel`, then with :py:class:`metatomic.TorchModel`. Both
-models compute the Lennard-Jones energy of argon, as in the :ref:`engine tutorial
-<python-tutorial-engine>`.
+models compute the Lennard-Jones energy of argon, which the :ref:`engine tutorial
+<python-tutorial-engine>` also uses.
 """
 
 import ase.build
