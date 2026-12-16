@@ -22,3 +22,15 @@ model for consistency.
 .. autofunction:: execute_model
 
 .. autoclass:: ExternalModel
+
+
+Dispersion corrections
+^^^^^^^^^^^^^^^^^^^^^^
+
+:py:class:`DFTD3` wraps another model and adds a DFT-D3(BJ) dispersion
+correction to its energy, forces and stress. The correction is computed by a
+plugin shipped with metatomic, on CPU or CUDA devices.
+
+.. autoclass:: DFTD3
+    :members: __init__
+

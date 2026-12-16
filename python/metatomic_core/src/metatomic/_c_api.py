@@ -65,6 +65,8 @@ elif arch == "64bit":
     c_uintptr_t = ctypes.c_uint64
 
 
+MTA_ABI_VERSION = 1
+
 
 class mta_status_t(_Enum):
     MTA_SUCCESS = 0
