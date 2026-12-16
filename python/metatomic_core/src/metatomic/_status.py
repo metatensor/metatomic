@@ -98,13 +98,13 @@ def _get_exception(status=None):
     message = ctypes.c_char_p()
     origin = ctypes.c_char_p()
     user_data = ctypes.c_void_p()
-    status = lib.mta_last_error(
+    last_error_status = lib.mta_last_error(
         ctypes.byref(message), ctypes.byref(origin), ctypes.byref(user_data)
     )
 
-    if status != mta_status_t.MTA_SUCCESS:
+    if last_error_status != mta_status_t.MTA_SUCCESS:
         return MetatomicError(
-            "INTERNAL ERROR: failed to get the last error", status=status
+            "INTERNAL ERROR: failed to get the last error", status=last_error_status
         )
 
     # NOTE: the "Python exception" origin is also used by the Python plugin
