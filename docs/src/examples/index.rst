@@ -89,8 +89,9 @@ corresponding programming languages and machine learning frameworks.
         :img-top: /../static/images/logo-python.*
         :class-img-top: mta-card-img-top
 
-        How to use the Python API of ``metatomic`` to run existing atomistic
-        models from simulation engines written in Python.
+        How to use the Python API of ``metatomic`` to define custom models, and
+        to run existing atomistic models from simulation engines written in
+        Python.
 
     .. grid-item-card:: PyTorch tutorials
         :link: torch-tutorials
