@@ -202,6 +202,22 @@ easier to combine all reports and open the generated ``html`` file in a browser
 
 .. _codecov: https://codecov.io/gh/metatensor/metatomic
 
+Inspecting Rust, C and C++ code coverage
+----------------------------------------
+
+The coverage of the Rust, C and C++ code is collected in CI with
+`cargo-llvm-cov`_, see ``.github/workflows/coverage.yml``. You can inspect the
+coverage of the Rust unit tests locally with
+
+.. code-block:: bash
+
+    rustup component add llvm-tools-preview
+    cargo install cargo-llvm-cov
+    cargo llvm-cov --package metatomic-core --lib --html
+    firefox target/llvm-cov/html/index.html
+
+.. _cargo-llvm-cov: https://github.com/taiki-e/cargo-llvm-cov
+
 Contributing to the documentation
 ---------------------------------
 
