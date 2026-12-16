@@ -21,7 +21,7 @@ namespace metatomic_torch {
 void METATOMIC_TORCH_EXPORT check_quantities(
     const std::vector<System>& systems,
     const c10::Dict<std::string, ModelOutput>& requested,
-    const torch::optional<metatensor_torch::Labels>& selected_atoms,
+    const std::optional<metatensor_torch::Labels>& selected_atoms,
     const c10::Dict<std::string, metatensor_torch::TensorMap>& values,
     std::string model_dtype,
     std::string inputs_or_outputs

@@ -57,7 +57,7 @@ public:
     /// `TorchScriptModel.save()`. If `device` is given, the model always runs
     /// on this device, the systems are moved to it, and the outputs are moved
     /// back to the device of the systems.
-    explicit TorchScriptModel(metatensor_torch::Module model, c10::optional<std::string> device):
+    explicit TorchScriptModel(metatensor_torch::Module model, std::optional<std::string> device):
         module_(std::move(model)),
         declared_(module_.run_method("capabilities").toCustomClass<ModelCapabilitiesHolder>()->as_metatomic()),
         capabilities_(add_autograd_gradients(declared_)),
@@ -187,7 +187,7 @@ private:
     /// Device on which `module_` currently is
     torch::Device device_ = torch::kCPU;
     /// Device on which the model always runs, if the user gave one
-    c10::optional<torch::Device> requested_device_;
+    std::optional<torch::Device> requested_device_;
 
     /// Capabilities declared by the model, with its explicit gradients only
     metatomic::ModelCapabilities declared_;
@@ -241,7 +241,7 @@ std::vector<metatensor::TensorMap> TorchScriptModel::execute_inner(
         device_ = device;
     }
 
-    auto torch_selected = c10::optional<metatensor_torch::Labels>();
+    auto torch_selected = std::optional<metatensor_torch::Labels>();
     if (selected_atoms.has_value()) {
         torch_selected = labels_to_torch(std::move(selected_atoms.value()), device);
     }
@@ -364,8 +364,8 @@ static std::unique_ptr<metatomic::BaseModel> load_model(
         return nullptr;
     }
 
-    auto extensions_directory = c10::optional<std::string>();
-    auto device = c10::optional<std::string>();
+    auto extensions_directory = std::optional<std::string>();
+    auto device = std::optional<std::string>();
     auto model_options = c10::Dict<std::string, std::string>();
     for (const auto& [name, value]: options) {
         if (name == "device") {

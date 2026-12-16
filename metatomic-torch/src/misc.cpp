@@ -117,7 +117,7 @@ static std::string record_to_string(std::tuple<at::DataPtr, size_t> data) {
 /// extension) in the process
 static void load_library_or_warn(
     const details::Library& library,
-    c10::optional<std::string> extensions_directory,
+    std::optional<std::string> extensions_directory,
     bool is_dependency
 ) {
     auto candidates = std::vector<std::string>();
@@ -156,7 +156,7 @@ static void load_library_or_warn(
 
 void metatomic_torch::load_model_extensions(
     std::string path,
-    c10::optional<std::string> extensions_directory
+    std::optional<std::string> extensions_directory
 ) {
     auto reader = caffe2::serialize::PyTorchStreamReader(path);
 

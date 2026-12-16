@@ -14,10 +14,10 @@ using namespace metatomic_torch;
 
 static std::string pick_device_pywrapper(
     const std::vector<std::string> &model_devices,
-    const c10::optional<std::string> &requested_device
+    const std::optional<std::string> &requested_device
 ) {
     try {
-        torch::optional<std::string> desired = torch::nullopt;
+        std::optional<std::string> desired = torch::nullopt;
         if (requested_device.has_value() && !requested_device->empty()) {
             desired = requested_device.value();
         }
@@ -61,8 +61,8 @@ void metatomic_torch::details::register_legacy(torch::Library& m) {
                 torch::IValue,
                 std::vector<std::string>,
                 std::string,
-                torch::optional<bool>,
-                torch::optional<std::string>
+                std::optional<bool>,
+                std::optional<std::string>
             >(),
             DOCSTRING, {
                 torch::arg("quantity") = "",
@@ -135,7 +135,7 @@ void metatomic_torch::details::register_legacy(torch::Library& m) {
             torch::init<
                 std::string,
                 torch::Dict<std::string, ModelOutput>,
-                torch::optional<metatensor_torch::Labels>
+                std::optional<metatensor_torch::Labels>
             >(),
             DOCSTRING, {
                 torch::arg("length_unit") = "",
@@ -193,7 +193,7 @@ void metatomic_torch::details::register_legacy(torch::Library& m) {
         /*overload_name=*/"load_model_extensions",
         /*arguments=*/{
             c10::Argument("path", c10::getTypePtr<std::string>()),
-            c10::Argument("extensions_directory", c10::getTypePtr<c10::optional<std::string>>()),
+            c10::Argument("extensions_directory", c10::getTypePtr<std::optional<std::string>>()),
         },
         /*returns=*/{}
     );
@@ -213,7 +213,7 @@ void metatomic_torch::details::register_legacy(torch::Library& m) {
         /*arguments=*/{
             c10::Argument("systems", c10::getTypePtr<std::vector<System>>()),
             c10::Argument("requested", c10::getTypePtr<c10::Dict<std::string, ModelOutput>>()),
-            c10::Argument("selected_atoms", c10::getTypePtr<torch::optional<metatensor_torch::Labels>>()),
+            c10::Argument("selected_atoms", c10::getTypePtr<std::optional<metatensor_torch::Labels>>()),
             c10::Argument("outputs", c10::getTypePtr<c10::Dict<std::string, metatensor_torch::TensorMap>>()),
             c10::Argument("model_dtype", c10::getTypePtr<std::string>()),
         },
@@ -223,7 +223,7 @@ void metatomic_torch::details::register_legacy(torch::Library& m) {
     m.def(std::move(schema), [](
         std::vector<System> systems,
         c10::Dict<std::string, ModelOutput> requested,
-        torch::optional<metatensor_torch::Labels> selected_atoms,
+        std::optional<metatensor_torch::Labels> selected_atoms,
         c10::Dict<std::string, metatensor_torch::TensorMap> outputs,
         std::string model_dtype
     ) {
@@ -240,7 +240,7 @@ void metatomic_torch::details::register_legacy(torch::Library& m) {
         /*arguments=*/{
             c10::Argument("systems", c10::getTypePtr<std::vector<System>>()),
             c10::Argument("requested", c10::getTypePtr<c10::Dict<std::string, ModelOutput>>()),
-            c10::Argument("selected_atoms", c10::getTypePtr<torch::optional<metatensor_torch::Labels>>()),
+            c10::Argument("selected_atoms", c10::getTypePtr<std::optional<metatensor_torch::Labels>>()),
             c10::Argument("values", c10::getTypePtr<c10::Dict<std::string, metatensor_torch::TensorMap>>()),
             c10::Argument("model_dtype", c10::getTypePtr<std::string>()),
             c10::Argument("inputs_or_outputs", c10::getTypePtr<std::string>()),

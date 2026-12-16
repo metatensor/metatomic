@@ -71,8 +71,8 @@ ModelOutputHolder::ModelOutputHolder(
     torch::IValue per_atom_or_sample_kind,
     std::vector<std::string> explicit_gradients_,
     std::string description_,
-    torch::optional<bool> per_atom,
-    torch::optional<std::string> sample_kind
+    std::optional<bool> per_atom,
+    std::optional<std::string> sample_kind
 ):
     description(std::move(description_)),
     explicit_gradients(std::move(explicit_gradients_))
@@ -287,7 +287,7 @@ bool ModelOutputHolder::get_per_atom_no_deprecation() const {
 std::string metatomic_torch::pick_output(
     std::string requested_output,
     torch::Dict<std::string, ModelOutput> outputs,
-    torch::optional<std::string> desired_variant
+    std::optional<std::string> desired_variant
 ) {
     std::vector<std::string> matching_keys;
     bool has_exact = false;
