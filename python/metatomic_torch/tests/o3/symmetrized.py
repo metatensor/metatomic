@@ -1779,7 +1779,7 @@ class TestSymmetrizedModelForward:
         )
         message = (
             "SymmetrizedModel expects every rotated copy to produce the same "
-            "sample labels in the same order."
+            "number of samples."
         )
         with pytest.raises(ValueError, match=message):
             model(

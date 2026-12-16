@@ -21,6 +21,11 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 - `SymmetrizedModel` no longer raises a `ValueError` when the wrapped model
   returns the atoms of each rotated copy in a different order.
 
+### Changed
+
+- `SymmetrizedModel` now sorts the samples of its outputs, so their order may
+  differ from previous versions.
+
 ## [Version 0.1.21](https://github.com/metatensor/metatomic/releases/tag/metatomic-torch-v0.1.21) - 2026-12-10
 
 ### Fixed

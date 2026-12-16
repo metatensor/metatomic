@@ -117,7 +117,7 @@ def group_samples_by_rotated_copy(
     if len(copy_indices) % n_rotated_copies != 0:
         raise ValueError(
             "SymmetrizedModel expects every rotated copy to produce the same "
-            "sample labels in the same order."
+            "number of samples."
         )
     n_samples_per_copy = len(copy_indices) // n_rotated_copies
     order = torch.argsort(copy_indices, stable=True)
@@ -129,7 +129,7 @@ def group_samples_by_rotated_copy(
     if not torch.equal(copy_indices[order], expected_copy_indices):
         raise ValueError(
             "SymmetrizedModel expects every rotated copy to produce the same "
-            "sample labels in the same order."
+            "number of samples."
         )
 
     values_shape = [n_rotated_copies, n_samples_per_copy]
@@ -148,7 +148,7 @@ def group_samples_by_rotated_copy(
     ):
         raise ValueError(
             "SymmetrizedModel expects every rotated copy to produce the same "
-            "sample labels in the same order."
+            "sample labels."
         )
 
     return (
