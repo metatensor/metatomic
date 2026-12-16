@@ -49,8 +49,6 @@ def device_dtype_params(mps_reason):
 
 # models with a length unit other than angstrom give wrong energies on MPS
 MPS_UNITS = device_dtype_params("execute_model converts length units wrongly on MPS")
-# exported models return Metal values with CPU labels through the legacy plugin
-MPS_PLUGIN = device_dtype_params("legacy plugin returns CPU labels for MPS values")
 
 
 CUTOFF = 5.0
@@ -194,7 +192,7 @@ def test_torch_script_model(model, model_different_units, atoms, device, dtype):
     )
 
 
-@pytest.mark.parametrize("device,dtype", MPS_PLUGIN)
+@pytest.mark.parametrize("device,dtype", MPS_UNITS)
 def test_exported_model(tmpdir, model, model_different_units, atoms, device, dtype):
     model = _set_model_dtype(model, dtype)
     model_different_units = _set_model_dtype(model_different_units, dtype)
@@ -501,7 +499,7 @@ def test_serialize_ase(tmpdir, model, atoms):
         assert atoms.calc is not None
 
 
-@pytest.mark.parametrize("device,dtype", MPS_PLUGIN)
+@pytest.mark.parametrize("device,dtype", ALL_DEVICE_DTYPE)
 def test_dtype_device(tmpdir, model, atoms, device, dtype):
     ref = atoms.copy()
     ref.calc = ase.calculators.lj.LennardJones(
