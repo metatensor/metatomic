@@ -11,11 +11,6 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 - `systems_to_torch` gives the right periodic boundary conditions for PySCF
   cells with `dimension` lower than 3
 
-### Changed
-
-- `systems_to_torch` keeps PySCF systems in Bohr instead of converting them to
-  Angstrom and sets `System.length_unit` to the unit of the original library
-
 <!-- Possible sections:
 ### Added
 
