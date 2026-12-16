@@ -98,7 +98,14 @@ def systems_from(
 
 
 def _system_from(system: IntoSystem, arrays_backend: Optional[str]) -> System:
-    types, positions, cell, pbc, length_unit = _system_arrays(system)
+    if HAS_ASE and isinstance(system, ase.Atoms):
+        types, positions, cell, pbc, length_unit = _ase_arrays(system)
+    elif HAS_CHEMFILES and isinstance(system, chemfiles.Frame):
+        types, positions, cell, pbc, length_unit = _chemfiles_arrays(system)
+    elif HAS_PYSCF and isinstance(system, _PYSCF_SYSTEM_TYPES):
+        types, positions, cell, pbc, length_unit = _pyscf_arrays(system)
+    else:
+        raise ValueError(f"can not convert object of type {type(system)} to a `System`")
 
     return System(
         types=types,
@@ -110,17 +117,6 @@ def _system_from(system: IntoSystem, arrays_backend: Optional[str]) -> System:
     )
 
 
-def _system_arrays(system: IntoSystem):
-    if HAS_ASE and isinstance(system, ase.Atoms):
-        return _ase_arrays(system)
-    elif HAS_CHEMFILES and isinstance(system, chemfiles.Frame):
-        return _chemfiles_arrays(system)
-    elif HAS_PYSCF and isinstance(system, _PYSCF_SYSTEM_TYPES):
-        return _pyscf_arrays(system)
-    else:
-        raise ValueError(f"can not convert object of type {type(system)} to a `System`")
-
-
 def _ase_arrays(system: "ase.Atoms"):
     cell_vectors_are_not_zero = np.any(system.cell != 0, axis=1)
     if np.any(cell_vectors_are_not_zero & ~system.pbc):
@@ -130,7 +126,7 @@ def _ase_arrays(system: "ase.Atoms"):
             "with one or more non-zero cell vectors but where the corresponding "
             "boundary conditions are set to `False`. "
             "The corresponding cell vectors will be set to zero.",
-            stacklevel=5,
+            stacklevel=4,
         )
 
     cell = np.zeros((3, 3), dtype=np.float64)

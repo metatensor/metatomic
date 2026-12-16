@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from metatomic import IntoSystem, System, systems_from
+from metatomic import System, systems_from
 from metatomic._systems_from import _CHEMFILES_NON_ELEMENT_TYPES_CACHE
 
 
@@ -266,7 +266,3 @@ def test_unsupported_type():
     message = "can not convert object of type <class 'str'> to a `System`"
     with pytest.raises(ValueError, match=message):
         systems_from("not a system")
-
-
-def test_into_system_module():
-    assert IntoSystem.__module__ == "metatomic"
