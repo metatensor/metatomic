@@ -29,7 +29,7 @@ public:
     ModelEvaluationOptionsHolder(
         std::string length_unit,
         torch::Dict<std::string, ModelOutput> outputs,
-        torch::optional<metatensor_torch::Labels> selected_atoms
+        std::optional<metatensor_torch::Labels> selected_atoms
     );
 
     ~ModelEvaluationOptionsHolder() override = default;
@@ -52,12 +52,12 @@ public:
     /// to `None`, run the calculation on all atoms. If this is a set of
     /// `Labels`, it will have two dimensions named `"system"` and `"atom"`,
     /// containing the 0-based indices of all the atoms in the selected subset.
-    torch::optional<metatensor_torch::Labels> get_selected_atoms() const {
+    std::optional<metatensor_torch::Labels> get_selected_atoms() const {
         return selected_atoms_;
     }
 
     /// Setter for `selected_atoms`
-    void set_selected_atoms(torch::optional<metatensor_torch::Labels> selected_atoms);
+    void set_selected_atoms(std::optional<metatensor_torch::Labels> selected_atoms);
 
     /// Serialize a `ModelEvaluationOptions` to a JSON string.
     std::string to_json() const;
@@ -66,7 +66,7 @@ public:
 
 private:
     std::string length_unit_;
-    torch::optional<metatensor_torch::Labels> selected_atoms_ = torch::nullopt;
+    std::optional<metatensor_torch::Labels> selected_atoms_ = torch::nullopt;
 };
 
 /// Select the best device according to the list of `model_devices` from a
@@ -83,7 +83,7 @@ private:
 /// Or let it default away to zero via Device(DeviceType)
 METATOMIC_TORCH_EXPORT torch::DeviceType pick_device(
     std::vector<std::string> model_devices,
-    torch::optional<std::string> desired_device = torch::nullopt
+    std::optional<std::string> desired_device = torch::nullopt
 );
 
 /// Read the metadata of the exported model at the given `path` and return it
@@ -102,7 +102,7 @@ METATOMIC_TORCH_EXPORT void check_atomistic_model(std::string path);
 /// the model.
 METATOMIC_TORCH_EXPORT metatensor_torch::Module load_atomistic_model(
     std::string path,
-    c10::optional<std::string> extensions_directory = c10::nullopt
+    std::optional<std::string> extensions_directory = c10::nullopt
 );
 
 }

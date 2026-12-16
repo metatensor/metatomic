@@ -81,7 +81,7 @@ static void validate_atomic_samples(
     const TensorMap& value,
     const std::vector<System>& systems,
     const ModelOutput& request,
-    const torch::optional<Labels>& selected_atoms
+    const std::optional<Labels>& selected_atoms
 ) {
     auto tensor_options = torch::TensorOptions().device(value->device());
     TensorBlock block = TensorMapHolder::block_by_id(value, 0);
@@ -275,7 +275,7 @@ static void check_energy_like(
     const TensorMap& value,
     const std::vector<System>& systems,
     const ModelOutput& request,
-    const torch::optional<Labels>& selected_atoms
+    const std::optional<Labels>& selected_atoms
 ) {
     // Check the metadata of energy-related quantities
     assert(ENERGY_BASES.find(name) != ENERGY_BASES.end());
@@ -340,7 +340,7 @@ static void check_feature(
     const TensorMap& value,
     const std::vector<System>& systems,
     const ModelOutput& request,
-    const torch::optional<Labels>& selected_atoms
+    const std::optional<Labels>& selected_atoms
 ) {
     // Ensure the data contains a single block with the expected key
     validate_single_block("feature", value);
@@ -362,7 +362,7 @@ static void check_non_conservative_force(
     const TensorMap& value,
     const std::vector<System>& systems,
     const ModelOutput& request,
-    const torch::optional<Labels>& selected_atoms
+    const std::optional<Labels>& selected_atoms
 ) {
     // Ensure the data contains a single block with the expected key
     validate_single_block("non_conservative_force", value);
@@ -718,7 +718,7 @@ static std::unordered_map<std::string, std::string> DEPRECATED_NAMES = {
 void metatomic_torch::check_quantities(
     const std::vector<System>& systems,
     const c10::Dict<std::string, ModelOutput>& requested,
-    const torch::optional<metatensor_torch::Labels>& selected_atoms,
+    const std::optional<metatensor_torch::Labels>& selected_atoms,
     const c10::Dict<std::string, metatensor_torch::TensorMap>& values,
     std::string model_dtype,
     std::string inputs_or_outputs

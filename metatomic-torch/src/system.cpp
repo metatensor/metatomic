@@ -591,8 +591,8 @@ System SystemHolder::view_from_metatomic(metatomic::System system, torch::IValue
 }
 
 System SystemHolder::to(
-    torch::optional<torch::Dtype> dtype,
-    torch::optional<torch::Device> device,
+    std::optional<torch::Dtype> dtype,
+    std::optional<torch::Device> device,
     bool non_blocking
 ) const {
     auto system = torch::make_intrusive<SystemHolder>(
@@ -655,12 +655,12 @@ System SystemHolder::to(
 }
 
 /// Parse the arguments to the `to` function
-static std::tuple<torch::optional<torch::Dtype>, torch::optional<torch::Device>>
+static std::tuple<std::optional<torch::Dtype>, std::optional<torch::Device>>
 to_arguments_parse(
     torch::IValue positional_1,
     torch::IValue positional_2,
-    torch::optional<torch::Dtype> dtype,
-    torch::optional<torch::Device> device,
+    std::optional<torch::Dtype> dtype,
+    std::optional<torch::Device> device,
     std::string context
 ) {
     // handle first positional argument
@@ -719,8 +719,8 @@ to_arguments_parse(
 System SystemHolder::to_positional(
     torch::IValue positional_1,
     torch::IValue positional_2,
-    torch::optional<torch::Dtype> dtype,
-    torch::optional<torch::Device> device,
+    std::optional<torch::Dtype> dtype,
+    std::optional<torch::Device> device,
     bool non_blocking
 ) const {
     auto [parsed_dtype, parsed_device] = to_arguments_parse(

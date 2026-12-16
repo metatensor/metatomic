@@ -29,8 +29,8 @@ public:
         std::string name,
         std::string unit,
         const std::string& sample_kind,
-        const torch::optional<std::vector<std::string>>& gradients,
-        torch::optional<std::string> description
+        const std::optional<std::vector<std::string>>& gradients,
+        std::optional<std::string> description
     );
 
     /// Create `Quantity` from an existing `metatomic::Quantity`
@@ -68,10 +68,10 @@ public:
 
     /// Description of this quantity, `torch::nullopt` if there is no
     /// description
-    torch::optional<std::string> description() const;
+    std::optional<std::string> description() const;
     /// Set the description of this quantity. An empty string is the same as
     /// no description.
-    void set_description(torch::optional<std::string> description);
+    void set_description(std::optional<std::string> description);
 
     /// Get the underlying `metatomic::Quantity` object
     const metatomic::Quantity& as_metatomic() const {
@@ -124,7 +124,7 @@ public:
         std::string length_unit,
         const std::vector<std::string>& supported_devices,
         const std::string& dtype,
-        const torch::optional<std::vector<Quantity>>& outputs
+        const std::optional<std::vector<Quantity>>& outputs
     );
 
     /// Create `ModelCapabilities` from an existing `metatomic::ModelCapabilities`

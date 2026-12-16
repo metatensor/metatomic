@@ -252,8 +252,8 @@ public:
     /// `non_blocking` has the same semantics as the corresponding parameter for
     /// `torch::Tensor::to`.
     System to(
-        torch::optional<torch::Dtype> dtype = torch::nullopt,
-        torch::optional<torch::Device> device = torch::nullopt,
+        std::optional<torch::Dtype> dtype = torch::nullopt,
+        std::optional<torch::Device> device = torch::nullopt,
         bool non_blocking = false
     ) const;
 
@@ -264,8 +264,8 @@ public:
     System to_positional(
         torch::IValue positional_1,
         torch::IValue positional_2,
-        torch::optional<torch::Dtype> dtype,
-        torch::optional<torch::Device> device,
+        std::optional<torch::Dtype> dtype,
+        std::optional<torch::Device> device,
         bool non_blocking
     ) const;
 

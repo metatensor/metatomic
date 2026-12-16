@@ -63,8 +63,8 @@ public:
         torch::IValue per_atom_or_sample_kind,
         std::vector<std::string> explicit_gradients_,
         std::string description_,
-        torch::optional<bool> per_atom = torch::nullopt,
-        torch::optional<std::string> sample_kind = torch::nullopt
+        std::optional<bool> per_atom = torch::nullopt,
+        std::optional<std::string> sample_kind = torch::nullopt
     );
 
     ~ModelOutputHolder() override = default;
@@ -125,7 +125,7 @@ private:
 
     std::string quantity_;
     std::string unit_;
-    torch::optional<std::string> sample_kind_;
+    std::optional<std::string> sample_kind_;
 };
 
 /// Pick the output for the given `requested_output` from the availabilities of the
@@ -133,7 +133,7 @@ private:
 METATOMIC_TORCH_EXPORT std::string pick_output(
 	std::string requested_output,
 	torch::Dict<std::string, ModelOutput> outputs,
-	torch::optional<std::string> desired_variant = torch::nullopt
+	std::optional<std::string> desired_variant = torch::nullopt
 );
 
 namespace details {
