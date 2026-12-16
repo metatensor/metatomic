@@ -29,6 +29,9 @@ import metatomic
 # Models are loaded by plugins, which are shared libraries registered with
 # :py:func:`metatomic.load_plugin`. A real engine would get the path to the plugin
 # from its input file, here we use :py:func:`metatomic.testing.plugin_path`.
+# Engines do not need to load the plugins distributed with metatomic (for Python,
+# TorchScript and legacy models), since :py:func:`metatomic.load_model` loads them
+# automatically (see :ref:`plugin-autoload`).
 #
 # :py:func:`metatomic.load_model` then asks the registered plugins to load a model.
 # The Lennard-Jones plugin recognizes the name ``"metatomic-lj-model"``, and takes

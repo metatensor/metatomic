@@ -27,7 +27,7 @@ else:
         _HERE, "libexec", "metatomic", "metatomic-python-plugin.so"
     )
 """
-Path to the metatomic plugin loading models defined in Python scripts. Load it
-with :c:func:`mta_load_plugin`, then load a Python script defining a ``model``
-variable with :c:func:`mta_load_model`.
+Path to the metatomic plugin loading models from Python scripts defining a
+``model`` variable. :c:func:`mta_load_model` loads this plugin automatically for
+``.py`` files (see :ref:`plugin-autoload`).
 """

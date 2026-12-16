@@ -68,7 +68,10 @@ int main() {
 // :cpp:func:`metatomic::load_plugin` opens a shared library and registers the
 // plugin it contains. A real engine would get the path to the plugin from its
 // input file. Here, ``LJ_PLUGIN_PATH`` is a string set by the build system of
-// this example.
+// this example. Engines do not need to load the plugins distributed with
+// metatomic (for Python, TorchScript and legacy models), since
+// :cpp:func:`metatomic::load_model` loads them automatically (see
+// :ref:`plugin-autoload`).
 
 metatomic::load_plugin(LJ_PLUGIN_PATH);
 

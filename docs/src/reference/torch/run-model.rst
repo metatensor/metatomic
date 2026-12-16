@@ -17,8 +17,9 @@ The plugin is a shared library installed in
 
     python -c "import metatomic_torch; print(metatomic_torch.utils.torchscript_plugin_path)"
 
-Load this path with :c:func:`mta_load_plugin`, then load the exported model with
-:c:func:`mta_load_model`. The plugin accepts two options:
+:c:func:`mta_load_model` loads this plugin automatically for exported models. If
+it can not find the plugin (see :ref:`plugin-autoload`), load this path with
+:c:func:`mta_load_plugin` first. The plugin accepts two options:
 
 - ``extensions_directory``: the directory containing the TorchScript extensions
   required by the model;
@@ -50,10 +51,11 @@ on Windows). The Python package gives its path as
 
     python -c "import metatomic_torch; print(metatomic_torch.utils.legacy_plugin_path)"
 
-Load this path with :c:func:`mta_load_plugin`, then load the exported model with
-:c:func:`mta_load_model`. The plugin recognizes the files exported by
-:py:class:`metatomic_torch.AtomisticModel` with metatomic-torch v0.1. The plugin
-accepts two options:
+The plugin recognizes the files exported by
+:py:class:`metatomic_torch.AtomisticModel` with metatomic-torch v0.1, and
+:c:func:`mta_load_model` loads it automatically for these files. If it can not
+find the plugin (see :ref:`plugin-autoload`), load this path with
+:c:func:`mta_load_plugin` first. The plugin accepts two options:
 
 - ``extensions_directory``: the directory containing the TorchScript extensions
   required by the model;
@@ -67,7 +69,6 @@ accepts two options:
 
     #include <metatomic.hpp>
 
-    metatomic::load_plugin(legacy_plugin_path);
     auto model = metatomic::load_model(
         "model.pt", R"({"extensions_directory": "extensions/"})"
     );
