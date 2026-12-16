@@ -183,6 +183,7 @@ def _unfold_system(metatomic_system: System, cutoff: float) -> System:
             device=metatomic_system.device,
         ),
         pbc=torch.tensor([False, False, False], device=metatomic_system.device),
+        length_unit=metatomic_system.length_unit,
     )
     unfolded_system.add_custom_data(
         "mass",

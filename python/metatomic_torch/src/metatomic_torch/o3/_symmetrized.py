@@ -500,6 +500,7 @@ def _differentiable_system(
         positions=positions @ strain,
         cell=system.cell.detach() @ strain,
         pbc=system.pbc,
+        length_unit=system.length_unit,
     )
     for options in system.known_pairs():
         pairs = mts.detach_block(system.pairs(options))

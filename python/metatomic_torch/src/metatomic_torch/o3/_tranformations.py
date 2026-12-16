@@ -482,6 +482,7 @@ def transform_system(system: System, transformation: O3Transformation) -> System
         types=system.types,
         cell=transformation.transform_cartesian(system.cell),
         pbc=system.pbc,
+        length_unit=system.length_unit,
     )
 
     for data_name in system.known_custom_data():

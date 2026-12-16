@@ -204,6 +204,7 @@ def system():
         types=torch.tensor([1]),
         cell=torch.eye(3, dtype=torch.float64),
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
 
 
@@ -756,6 +757,7 @@ def test_wrong_per_atom_samples(samples):
         types=torch.tensor([1, 1, 1]),
         cell=torch.eye(3, dtype=torch.float64),
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
 
     model = WrongSamplesModel(Labels(["system", "atom"], torch.tensor(samples)))

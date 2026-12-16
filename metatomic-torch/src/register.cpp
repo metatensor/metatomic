@@ -290,9 +290,15 @@ TORCH_LIBRARY(metatomic, m) {
     m.class_<SystemHolder>("System")
         .def(
             torch::init(
-                [](torch::Tensor types, torch::Tensor positions, torch::Tensor cell, torch::Tensor pbc) {
+                [](torch::Tensor types, torch::Tensor positions, torch::Tensor cell, torch::Tensor pbc, std::string length_unit) {
+                    if (length_unit.empty()) {
+                        WARN_DEPRECATION_ONCE(
+                            "creating a `System` without `length_unit` is deprecated, "
+                            "please specify the unit of positions and cell"
+                        );
+                    }
                     return torch::make_intrusive<SystemHolder>(
-                        /*length_unit=*/"",
+                        std::move(length_unit),
                         std::move(types),
                         std::move(positions),
                         std::move(cell),
@@ -300,13 +306,21 @@ TORCH_LIBRARY(metatomic, m) {
                     );
                 }
             ),
-            DOCSTRING,
-            {torch::arg("types"), torch::arg("positions"), torch::arg("cell"), torch::arg("pbc")}
+            DOCSTRING, {
+                torch::arg("types"),
+                torch::arg("positions"),
+                torch::arg("cell"),
+                torch::arg("pbc"),
+                // Last & with a default value for backward compatibility
+                // with metatomic-torch v0.1
+                torch::arg("length_unit") = "",
+            }
         )
         .def_property("types", &SystemHolder::types, set_new_types)
         .def_property("positions", &SystemHolder::positions, set_new_positions)
         .def_property("cell", &SystemHolder::cell, set_new_cell)
         .def_property("pbc", &SystemHolder::pbc, set_new_pbc)
+        .def_property("length_unit", &SystemHolder::length_unit)
         .def("__len__", &SystemHolder::size)
         .def("__str__", &SystemHolder::str)
         .def("__repr__", &SystemHolder::str)

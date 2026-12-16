@@ -50,6 +50,7 @@ def _make_system(
         positions=positions,
         cell=cell,
         pbc=pbc,
+        length_unit="angstrom",
     )
 
 
