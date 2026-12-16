@@ -431,6 +431,11 @@ class System:
     model that keeps any of this data after :py:meth:`BaseModel.execute_inner` returns
     must make its own copy.
 
+    .. seealso::
+
+        :py:func:`systems_from` converts ASE, chemfiles and PySCF data to a
+        :py:class:`System`.
+
     Pair lists can be attached to a system using :py:meth:`System.add_pairs`.
     Each pair list is identified by a :py:class:`PairListOptions` object.
     Arbitrary per-system data stored as a :py:class:`metatensor.TensorMap` can
