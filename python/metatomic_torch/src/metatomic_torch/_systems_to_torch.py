@@ -2,7 +2,7 @@ from typing import List, Optional, Union
 
 import torch
 
-from metatomic import IntoSystem, systems_from, unit_conversion_factor
+from metatomic import IntoSystem, systems_from
 
 from . import System
 
@@ -16,7 +16,7 @@ def systems_to_torch(
 ) -> Union[System, List[System]]:
     """Converts a system or a list of systems into a
     :py:class:`metatomic_torch.System` or a list of such objects. Positions and
-    cell are converted to Angstrom.
+    cell keep the length unit of the original library.
 
     .. seealso::
 
@@ -58,24 +58,19 @@ def _system_to_torch(
 ) -> System:
     converted = systems_from(system)
 
-    # metatomic_torch.System has no length unit, so always use angstrom
-    factor = unit_conversion_factor(converted.length_unit, "angstrom")
-    positions = converted.positions * factor
-    cell = converted.cell * factor
-
     if dtype is None:
         # use the torch default instead of the dtype of the numpy arrays
         dtype = torch.get_default_dtype()
 
     positions = torch.tensor(
-        positions,
+        converted.positions,
         requires_grad=positions_requires_grad,
         dtype=dtype,
         device=device,
     )
 
     cell = torch.tensor(
-        cell,
+        converted.cell,
         requires_grad=cell_requires_grad,
         dtype=dtype,
         device=device,
@@ -85,4 +80,10 @@ def _system_to_torch(
 
     types = torch.tensor(converted.types, dtype=torch.int32, device=device)
 
-    return System(types=types, positions=positions, cell=cell, pbc=pbc)
+    return System(
+        types=types,
+        positions=positions,
+        cell=cell,
+        pbc=pbc,
+        length_unit=converted.length_unit,
+    )

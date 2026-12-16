@@ -31,6 +31,7 @@ def test_ase_to_torch():
     )
 
     assert isinstance(system, torch.ScriptObject)
+    assert system.length_unit == "angstrom"
     assert torch.all(system.types == torch.tensor([6, 8]))
 
     expected_positions = torch.tensor([(0, 0, 0), (0, 0, 2)], dtype=torch.float64)
@@ -104,7 +105,7 @@ def test_dtype_device_and_gradients():
 
 
 @pytest.mark.skipif(not HAS_PYSCF, reason="requires pyscf")
-def test_pyscf_to_angstrom():
+def test_pyscf_length_unit():
     cell = pyscf.pbc.gto.Cell(verbose=0)
     cell.atom = "He 1 1 1"
     cell.a = np.eye(3) * 4.0
@@ -112,9 +113,12 @@ def test_pyscf_to_angstrom():
     cell.unit = "Angstrom"
     cell.build()
 
-    # pyscf works in Bohr, systems_to_torch converts back to Angstrom
+    # pyscf works in Bohr, so the system stays in Bohr
     system = systems_to_torch(cell, dtype=torch.float64)
+    assert system.length_unit == "bohr"
 
-    expected_positions = torch.tensor([[1.0, 1.0, 1.0]], dtype=torch.float64)
+    expected_positions = torch.tensor(cell.atom_coords(), dtype=torch.float64)
     assert torch.allclose(system.positions, expected_positions)
-    assert torch.allclose(system.cell, 4.0 * torch.eye(3, dtype=torch.float64))
+
+    expected_cell = torch.tensor(cell.lattice_vectors(), dtype=torch.float64)
+    assert torch.allclose(system.cell, expected_cell)
