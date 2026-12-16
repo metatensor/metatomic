@@ -1081,11 +1081,13 @@ def _convert_systems_units(
     if model_length_unit == "" or system_length_unit == "":
         # no conversion for positions/cell/NL
         length_conversion = 1.0
+        new_length_unit = ""
     else:
         length_conversion = unit_conversion_factor(
             from_unit=system_length_unit,
             to_unit=model_length_unit,
         )
+        new_length_unit = model_length_unit
 
     new_systems: List[System] = []
     for system in systems:
@@ -1094,6 +1096,9 @@ def _convert_systems_units(
             positions=length_conversion * system.positions,
             cell=length_conversion * system.cell,
             pbc=system.pbc,
+            length_unit=system.length_unit
+            if new_length_unit == ""
+            else new_length_unit,
         )
 
         # also update the pairs list distances

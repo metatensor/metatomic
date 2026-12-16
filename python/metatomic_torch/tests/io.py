@@ -18,6 +18,7 @@ def system():
         positions=torch.rand((4, 3), dtype=torch.float64),
         cell=torch.rand((3, 3), dtype=torch.float64),
         pbc=torch.tensor([True, True, True], dtype=torch.bool),
+        length_unit="angstrom",
     )
     nl_block = TensorBlock(
         values=torch.rand(100, 3, 1, dtype=torch.float64),
@@ -75,6 +76,7 @@ def test_save_load(tmpdir, buffer, system):
     assert torch.equal(system.positions, system_loaded.positions)
     assert torch.equal(system.cell, system_loaded.cell)
     assert torch.equal(system.pbc, system_loaded.pbc)
+    assert system_loaded.length_unit == "angstrom"
 
     neigbor_list_1 = system.pairs(
         PairListOptions(cutoff=3.5, full_list=True, strict=True)
@@ -110,6 +112,7 @@ def test_save_load_tensor_buffer(system):
     assert torch.equal(system.positions, system_loaded.positions)
     assert torch.equal(system.cell, system_loaded.cell)
     assert torch.equal(system.pbc, system_loaded.pbc)
+    assert system_loaded.length_unit == "angstrom"
 
     neigbor_list_1 = system.pairs(
         PairListOptions(cutoff=3.5, full_list=True, strict=True)
@@ -145,6 +148,7 @@ def test_system_pickle(system):
     assert torch.equal(system.positions, system_loaded.positions)
     assert torch.equal(system.cell, system_loaded.cell)
     assert torch.equal(system.pbc, system_loaded.pbc)
+    assert system_loaded.length_unit == "angstrom"
 
     neigbor_list_1 = system.pairs(
         PairListOptions(cutoff=3.5, full_list=True, strict=True)

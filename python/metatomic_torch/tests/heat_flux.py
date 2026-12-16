@@ -73,6 +73,7 @@ def system(request):
         positions=torch.tensor(positions, dtype=torch.float64),
         cell=torch.tensor(cell, dtype=torch.float64),
         pbc=torch.ones(3, dtype=torch.bool),
+        length_unit="angstrom",
     )
 
     nl = vesin.metatomic.NeighborList(

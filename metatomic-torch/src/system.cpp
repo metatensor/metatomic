@@ -239,7 +239,7 @@ std::vector<torch::Tensor> NeighborsAutograd::backward(
     if (cell.requires_grad()) {
         auto cell_shifts = samples.index({
             torch::indexing::Slice(),
-            torch::indexing::Slice(2, 5)
+            torch::indexing::Slice(2, 5),
         }).to(cell.scalar_type());
         cell_grad = cell_shifts.t().matmul(distances_grad.squeeze(-1));
     }
@@ -281,7 +281,7 @@ void metatomic_torch::register_autograd_neighbors(
         }
 
         auto expected_names = std::vector<std::string>{
-            "first_atom", "second_atom", "cell_shift_a", "cell_shift_b", "cell_shift_c"
+            "first_atom", "second_atom", "cell_shift_a", "cell_shift_b", "cell_shift_c",
         };
         if (neighbors->samples()->names() != expected_names) {
             C10_THROW_ERROR(ValueError,
@@ -518,11 +518,13 @@ static metatomic::System create_system(
     torch::Tensor& cell,
     torch::Tensor& pbc
 ) {
+    types = cast_types_to_int32(types);
+
     wait_for_pending_work(positions.device());
 
     return metatomic::System(
         length_unit,
-        tensor_to_dlpack(cast_types_to_int32(types)),
+        tensor_to_dlpack(types),
         tensor_to_dlpack(positions),
         tensor_to_dlpack(cell),
         tensor_to_dlpack(pbc)
@@ -589,8 +591,8 @@ System SystemHolder::view_from_metatomic(metatomic::System system, torch::IValue
 }
 
 System SystemHolder::to(
-    torch::optional<torch::Dtype> dtype,
-    torch::optional<torch::Device> device,
+    std::optional<torch::Dtype> dtype,
+    std::optional<torch::Device> device,
     bool non_blocking
 ) const {
     auto system = torch::make_intrusive<SystemHolder>(
@@ -653,12 +655,12 @@ System SystemHolder::to(
 }
 
 /// Parse the arguments to the `to` function
-static std::tuple<torch::optional<torch::Dtype>, torch::optional<torch::Device>>
+static std::tuple<std::optional<torch::Dtype>, std::optional<torch::Device>>
 to_arguments_parse(
     torch::IValue positional_1,
     torch::IValue positional_2,
-    torch::optional<torch::Dtype> dtype,
-    torch::optional<torch::Device> device,
+    std::optional<torch::Dtype> dtype,
+    std::optional<torch::Device> device,
     std::string context
 ) {
     // handle first positional argument
@@ -717,8 +719,8 @@ to_arguments_parse(
 System SystemHolder::to_positional(
     torch::IValue positional_1,
     torch::IValue positional_2,
-    torch::optional<torch::Dtype> dtype,
-    torch::optional<torch::Device> device,
+    std::optional<torch::Dtype> dtype,
+    std::optional<torch::Device> device,
     bool non_blocking
 ) const {
     auto [parsed_dtype, parsed_device] = to_arguments_parse(
@@ -797,24 +799,9 @@ std::vector<std::string> SystemHolder::known_custom_data() const {
 }
 
 std::string SystemHolder::str() const {
+    // this uses the same format as `metatomic.System.__repr__` in Python
     auto result = std::ostringstream();
-    result << "System with " << this->size() << " atoms, ";
-
-    auto cell = cell_.to(torch::kCPU, torch::kF64);
-    if (torch::all(cell == torch::zeros_like(cell)).item<bool>()) {
-        result << "non periodic";
-    } else {
-        result << "periodic cell: [";
-        for (int64_t i=0; i<3; i++) {
-            for (int64_t j=0; j<3; j++) {
-                result << cell_.index({i, j}).item<double>();
-                if (j != 2 || i != 2) {
-                    result << ", ";
-                }
-            }
-        }
-        result << "]";
-    }
-
+    result << "System(" << this->size() << " atoms, ";
+    result << "length_unit='" << this->system_.length_unit() << "')";
     return result.str();
 }

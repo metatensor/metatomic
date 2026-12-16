@@ -139,6 +139,7 @@ def get_system(with_strain=False):
         positions=positions,
         cell=cell,
         pbc=torch.tensor([True, True, True]),
+        length_unit="angstrom",
     )
     return system, strain
 

@@ -73,7 +73,7 @@ def _build_systems(input: Input, dtype: torch.dtype):
             cell = cell @ strain
             all_strains.append(strain)
 
-        systems.append(System(types, positions, cell, pbc))
+        systems.append(System(types, positions, cell, pbc, input.length_unit))
 
     return systems, all_positions, all_strains
 

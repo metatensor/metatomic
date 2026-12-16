@@ -282,7 +282,13 @@ class LegacyModel(TorchModel):
         return results
 
     def _torch_system(self, system: System) -> TorchSystem:
-        result = TorchSystem(system.types, system.positions, system.cell, system.pbc)
+        result = TorchSystem(
+            system.types,
+            system.positions,
+            system.cell,
+            system.pbc,
+            system.length_unit,
+        )
 
         for torch_options, options in zip(
             self._neighbor_lists, self._pair_lists, strict=True

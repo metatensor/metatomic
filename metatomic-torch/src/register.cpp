@@ -31,12 +31,12 @@ using namespace metatomic_torch;
 /// function can be baked inside the models, and they will fail to load/execute
 /// if we don't provide a function with the same signature.
 static double unit_conversion_factor_backward_compatible(
-    const torch::optional<std::string>& _0,
-    const torch::optional<std::string>& _1,
-    const torch::optional<std::string>& _2,
-    const torch::optional<std::string>& quantity,
-    const torch::optional<std::string>& from_unit,
-    const torch::optional<std::string>& to_unit
+    const std::optional<std::string>& _0,
+    const std::optional<std::string>& _1,
+    const std::optional<std::string>& _2,
+    const std::optional<std::string>& quantity,
+    const std::optional<std::string>& from_unit,
+    const std::optional<std::string>& to_unit
 ) {
     // Count positional arguments
     int positional_count = (_0.has_value() ? 1 : 0) + (_1.has_value() ? 1 : 0) + (_2.has_value() ? 1 : 0);
@@ -222,7 +222,7 @@ TORCH_LIBRARY(metatomic, m) {
                 bool full_list,
                 bool strict,
                 std::string requestor,
-                torch::optional<std::vector<std::string>> requested_by
+                std::optional<std::vector<std::string>> requested_by
             ) {
                 auto options = torch::make_intrusive<PairListOptionsHolder>(
                     cutoff,
@@ -290,9 +290,15 @@ TORCH_LIBRARY(metatomic, m) {
     m.class_<SystemHolder>("System")
         .def(
             torch::init(
-                [](torch::Tensor types, torch::Tensor positions, torch::Tensor cell, torch::Tensor pbc) {
+                [](torch::Tensor types, torch::Tensor positions, torch::Tensor cell, torch::Tensor pbc, std::string length_unit) {
+                    if (length_unit.empty()) {
+                        WARN_DEPRECATION_ONCE(
+                            "creating a `System` without `length_unit` is deprecated, "
+                            "please specify the unit of positions and cell"
+                        );
+                    }
                     return torch::make_intrusive<SystemHolder>(
-                        /*length_unit=*/"",
+                        std::move(length_unit),
                         std::move(types),
                         std::move(positions),
                         std::move(cell),
@@ -300,13 +306,21 @@ TORCH_LIBRARY(metatomic, m) {
                     );
                 }
             ),
-            DOCSTRING,
-            {torch::arg("types"), torch::arg("positions"), torch::arg("cell"), torch::arg("pbc")}
+            DOCSTRING, {
+                torch::arg("types"),
+                torch::arg("positions"),
+                torch::arg("cell"),
+                torch::arg("pbc"),
+                // Last & with a default value for backward compatibility
+                // with metatomic-torch v0.1
+                torch::arg("length_unit") = "",
+            }
         )
         .def_property("types", &SystemHolder::types, set_new_types)
         .def_property("positions", &SystemHolder::positions, set_new_positions)
         .def_property("cell", &SystemHolder::cell, set_new_cell)
         .def_property("pbc", &SystemHolder::pbc, set_new_pbc)
+        .def_property("length_unit", &SystemHolder::length_unit)
         .def("__len__", &SystemHolder::size)
         .def("__str__", &SystemHolder::str)
         .def("__repr__", &SystemHolder::str)
@@ -390,8 +404,8 @@ TORCH_LIBRARY(metatomic, m) {
                 std::string,
                 std::string,
                 std::string,
-                torch::optional<std::vector<std::string>>,
-                torch::optional<std::string>
+                std::optional<std::vector<std::string>>,
+                std::optional<std::string>
             >(),
             DOCSTRING, {
                 torch::arg("name"),
@@ -430,7 +444,7 @@ TORCH_LIBRARY(metatomic, m) {
                 std::string,
                 std::vector<std::string>,
                 std::string,
-                torch::optional<std::vector<Quantity>>
+                std::optional<std::vector<Quantity>>
             >(),
             DOCSTRING, {
                 torch::arg("atomic_types"),

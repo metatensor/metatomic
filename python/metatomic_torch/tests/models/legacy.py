@@ -475,8 +475,17 @@ def test_load(tmp_path, system, as_string):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_device(system, device):
-    model = LegacyModel(harmonic_pairs_model(dtype="float32"))
+@pytest.mark.parametrize("plugin", [False, True])
+def test_device(tmp_path, system, device, plugin):
+    if plugin:
+        # the plugin computes the gradients with autograd on `device`, and
+        # creates the gradients labels on the same device
+        metatomic.load_plugin(legacy_plugin_path)
+        path = str(tmp_path / "harmonic-pairs.pt")
+        harmonic_pairs_model(dtype="float32").save(path)
+        model = metatomic.load_model(path, plugin_name="legacy")
+    else:
+        model = LegacyModel(harmonic_pairs_model(dtype="float32"))
 
     energies, positions_gradient, strain_gradient = reference(system)
 
@@ -676,10 +685,11 @@ def test_plugin(tmp_path, system):
     model = metatomic.load_model(cuda_only)
     assert model.capabilities().supported_devices == ["cuda"]
 
-    # the model supports "cpu" and "mps"
-    message = "failed to find requested device \\(cuda\\)"
-    with pytest.raises(MetatomicError, match=message):
-        metatomic.load_model(path, {"device": "cuda"}, plugin_name="legacy")
+    # the model supports "cuda", but the machine might not
+    if not torch.cuda.is_available():
+        message = "failed to find requested device \\(cuda\\)"
+        with pytest.raises(MetatomicError, match=message):
+            metatomic.load_model(path, {"device": "cuda"}, plugin_name="legacy")
 
     message = "unknown option for metatomic-torch models: 'dtype'"
     with pytest.raises(MetatomicError, match=message):

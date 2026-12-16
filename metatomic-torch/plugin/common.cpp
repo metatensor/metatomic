@@ -362,6 +362,7 @@ static std::map<std::string, metatensor::TensorBlock> autograd_gradients(
     };
 
     auto results = std::map<std::string, metatensor::TensorBlock>();
+    auto int32_on_device = torch::TensorOptions().dtype(torch::kInt32).device(values.device());
     if (do_positions) {
         auto n_grad_samples = int64_t{0};
         for (auto system: sample_systems) {
@@ -385,8 +386,8 @@ static std::map<std::string, metatensor::TensorBlock> autograd_gradients(
 
         results.emplace("positions", block_with_values(
             grad_values.empty() ? torch::zeros(gradient_shape({0, 3}), values.options()) : torch::cat(grad_values),
-            labels_from_torch({"sample", "system", "atom"}, std::move(grad_samples)),
-            {metatensor::Labels({"xyz"}, {{0}, {1}, {2}})},
+            labels_from_torch({"sample", "system", "atom"}, grad_samples.to(values.device())),
+            {labels_from_torch({"xyz"}, torch::arange(3, int32_on_device).reshape({-1, 1}))},
             block
         ));
     }
@@ -399,10 +400,10 @@ static std::map<std::string, metatensor::TensorBlock> autograd_gradients(
 
         results.emplace("strain", block_with_values(
             grad_values.empty() ? torch::zeros(gradient_shape({0, 3, 3}), values.options()) : torch::stack(grad_values),
-            labels_from_torch({"sample"}, torch::arange(n_samples, torch::kInt32).reshape({-1, 1})),
+            labels_from_torch({"sample"}, torch::arange(n_samples, int32_on_device).reshape({-1, 1})),
             {
-                metatensor::Labels({"xyz_1"}, {{0}, {1}, {2}}),
-                metatensor::Labels({"xyz_2"}, {{0}, {1}, {2}}),
+                labels_from_torch({"xyz_1"}, torch::arange(3, int32_on_device).reshape({-1, 1})),
+                labels_from_torch({"xyz_2"}, torch::arange(3, int32_on_device).reshape({-1, 1})),
             },
             block
         ));

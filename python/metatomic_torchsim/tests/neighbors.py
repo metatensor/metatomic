@@ -27,6 +27,7 @@ def test_mixed_pbc_on_cuda():
         positions=torch.tensor(atoms.positions, dtype=torch.float64, device="cuda"),
         cell=torch.tensor(cell, dtype=torch.float64, device="cuda"),
         pbc=torch.tensor(atoms.pbc, device="cuda"),
+        length_unit="angstrom",
     )
     options = NeighborListOptions(cutoff=cutoff, full_list=True, strict=True)
 

@@ -252,7 +252,7 @@ public:
     /// it requires from `extensions_directory`.
     explicit LegacyModel(
         metatensor_torch::Module model,
-        c10::optional<std::string> device
+        std::optional<std::string> device
     ):
         module_(model.attr("module").toModule()),
         legacy_names_(legacy_output_names(model)),
@@ -330,7 +330,7 @@ private:
     /// Device on which `module_` currently is
     torch::Device device_ = torch::kCPU;
     /// Device on which the model always runs, if the user gave one
-    c10::optional<torch::Device> requested_device_;
+    std::optional<torch::Device> requested_device_;
 
     /// Names of the outputs as declared by the legacy model, which might be
     /// deprecated, indexed by their current name
@@ -410,7 +410,7 @@ std::vector<metatensor::TensorMap> LegacyModel::execute_inner(
         device_ = device;
     }
 
-    auto torch_selected = c10::optional<metatensor_torch::Labels>();
+    auto torch_selected = std::optional<metatensor_torch::Labels>();
     if (selected_atoms.has_value()) {
         torch_selected = labels_to_torch(std::move(selected_atoms.value()), device);
     }
@@ -506,8 +506,8 @@ static std::unique_ptr<metatomic::BaseModel> load_model(
         return nullptr;
     }
 
-    auto extensions_directory = c10::optional<std::string>();
-    auto device = c10::optional<std::string>();
+    auto extensions_directory = std::optional<std::string>();
+    auto device = std::optional<std::string>();
     for (const auto& [name, value]: options) {
         if (name == "device") {
             device = value;

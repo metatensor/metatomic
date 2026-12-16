@@ -123,7 +123,7 @@ def create_version_number(version):
 if __name__ == "__main__":
     install_requires = [
         "ase >=3.28.0",
-        "vesin >=0.6.0,<0.7",
+        "vesin >=0.7.0,<0.8",
     ]
 
     # when packaging a sdist for release, we should never use local dependencies

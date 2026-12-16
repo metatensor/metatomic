@@ -526,7 +526,7 @@ class MetatomicCalculator(ase.calculators.calculator.Calculator):
             types, positions, cell, pbc = _ase_to_torch_data(
                 atoms=atoms, dtype=self._dtype, device=self._device
             )
-            system = System(types, positions, cell, pbc)
+            system = System(types, positions, cell, pbc, "angstrom")
             self._add_requested_inputs(atoms, system)
             systems.append(system)
 
@@ -702,7 +702,7 @@ class MetatomicCalculator(ase.calculators.calculator.Calculator):
 
         with record_function("MetatomicCalculator::compute_neighbors"):
             # convert from ase.Atoms to metatomic_torch.System
-            system = System(types, positions, cell, pbc)
+            system = System(types, positions, cell, pbc, "angstrom")
             input_system = self._nl_calculators.compute(systems=[system])[0]
 
         with record_function("MetatomicCalculator::get_model_inputs"):
@@ -913,7 +913,7 @@ class MetatomicCalculator(ase.calculators.calculator.Calculator):
                     positions.retain_grad()
                 cell = cell @ strain
                 strains.append(strain)
-            system = System(types, positions, cell, pbc)
+            system = System(types, positions, cell, pbc, "angstrom")
             self._add_requested_inputs(atoms, system)
             systems.append(system)
 
