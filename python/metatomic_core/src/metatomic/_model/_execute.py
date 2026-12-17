@@ -38,6 +38,30 @@ def execute_model(
     :return: the computed outputs, one :py:class:`metatensor.TensorMap` per requested
         output, in the same order. The outputs use the same array backend as the
         systems.
+
+    .. rubric:: Integration with autograd
+
+    When the systems use torch arrays, gradients are enabled (see
+    :py:func:`torch.is_grad_enabled`), and the positions or cell of any system require
+    gradients, the outputs are registered with torch's autograd. Gradients can then flow
+    from the outputs back to the positions and cell of the systems, for example to
+    compute forces with ``torch.autograd.grad(energy, positions)``.
+
+    The model does not need to be implemented with torch for this to work: the gradients
+    of the outputs with respect to positions (and strain, if any cell requires
+    gradients) are requested from the model in addition to the ones in
+    ``requested_outputs``, and used in the backward pass. This has some consequences:
+
+    - the gradients are always computed when the inputs require gradients, even if the
+      backward pass never happens;
+    - all the requested outputs must have these gradients, an error is raised if the
+      model can not compute them for one of the outputs;
+    - only first derivatives are available, so it is not possible to call backward twice
+      (for example to train on forces);
+    - the gradients only flow to the positions and cell, not to the pair lists or any
+      other data attached to the systems, nor to the model parameters. The model's
+      gradients already account for the dependency of the pair lists on the positions
+      and cell.
     """
     if not isinstance(model, BaseModel):
         raise TypeError(f"`model` must be a BaseModel, not {type(model)}")
@@ -81,6 +105,20 @@ def execute_model(
             f"not {type(selected_atoms)}"
         )
 
+    autograd = None
+    if output_array_backend == "torch":
+        import torch
+
+        needs_autograd = torch.is_grad_enabled() and any(
+            system.positions.requires_grad or system.cell.requires_grad
+            for system in systems
+        )
+        if needs_autograd:
+            from ._autograd import AutogradRequests
+
+            autograd = AutogradRequests(model, systems, requested_outputs)
+            requested_outputs = autograd.inner_outputs
+
     requested_outputs_json = json.dumps(
         [output.to_dict() for output in requested_outputs]
     ).encode("utf8")
@@ -103,7 +141,12 @@ def execute_model(
         len(outputs),
     )
 
-    return [
+    outputs = [
         TensorMap.unsafe_from_ptr(output, array_backend=output_array_backend)
         for output in outputs
     ]
+
+    if autograd is not None:
+        outputs = autograd.register(outputs)
+
+    return outputs
