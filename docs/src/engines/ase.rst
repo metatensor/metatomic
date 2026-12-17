@@ -43,6 +43,27 @@ forces, and stresses with non-equivariant architectures, wrap the model with
 :py:meth:`metatomic.torch.o3.SymmetrizedModel.wrap` before passing it to the
 calculator.
 
+The calculator runs any :py:class:`metatomic.BaseModel`, for example a
+:py:class:`metatomic.NumpyModel` or :py:class:`metatomic.TorchModel`, or a model
+file loaded with :py:func:`metatomic.load_model`. Models exported with
+``metatomic.torch`` (``.pt`` files) and :py:class:`metatomic_torch.AtomisticModel`
+objects run through :py:class:`metatomic_torch.LegacyModel`, which requires the
+``metatomic-torch`` package.
+
+.. code-block:: python
+
+    from metatomic import Quantity
+    from metatomic_ase import MetatomicCalculator
+
+    atoms.calc = MetatomicCalculator("model.pt")
+    energy = atoms.get_potential_energy()
+    forces = atoms.get_forces()
+
+    # compute other outputs, in the same order as the requests
+    (per_atom,) = atoms.calc.run_model(
+        atoms, [Quantity(name="energy", unit="eV", sample_kind="atom")]
+    )
+
 The other way around, :py:class:`metatomic_ase.ASEModel` uses any ASE calculator
 as a metatomic model, which can then run in any engine supporting metatomic.
 

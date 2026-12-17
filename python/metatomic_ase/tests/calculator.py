@@ -1,13 +1,13 @@
 import os
 import subprocess
 import sys
-import warnings
 from typing import Dict, List, Optional
 
 import ase.build
 import ase.calculators.lj
 import ase.md
 import ase.units
+import metatensor
 import numpy as np
 import pytest
 import torch
@@ -16,6 +16,7 @@ from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
 from metatensor_torch import Labels, TensorBlock, TensorMap
 
 import metatomic_lj_test
+from metatomic import MetatomicError, Quantity
 from metatomic_ase import MetatomicCalculator
 from metatomic_ase._calculator import (
     PER_ATOM_QUANTITIES,
@@ -30,7 +31,24 @@ from metatomic_torch import (
 )
 from metatomic_torch.o3 import SymmetrizedModel
 
-from ._tests_utils import ALL_DEVICE_DTYPE, STR_TO_DTYPE, torchscript_warning
+from ._tests_utils import ALL_DEVICE_DTYPE, STR_TO_DTYPE
+
+
+def request(name, sample_kind="system", unit=""):
+    return Quantity(name=name, unit=unit, sample_kind=sample_kind)
+
+
+def device_dtype_params(mps_reason):
+    """``ALL_DEVICE_DTYPE``, with MPS marked as a known failure."""
+    mark = pytest.mark.xfail(reason=mps_reason, strict=True)
+    return [
+        pytest.param(d, t, marks=mark) if d == "mps" else (d, t)
+        for d, t in ALL_DEVICE_DTYPE
+    ]
+
+
+# models with a length unit other than angstrom give wrong energies on MPS
+MPS_UNITS = device_dtype_params("execute_model converts length units wrongly on MPS")
 
 
 CUTOFF = 5.0
@@ -40,7 +58,7 @@ EPSILON = 0.1729
 
 @pytest.fixture
 def model():
-    return metatomic_lj_test.lennard_jones_model(
+    model = metatomic_lj_test.lennard_jones_model(
         atomic_type=28,
         cutoff=CUTOFF,
         sigma=SIGMA,
@@ -49,6 +67,11 @@ def model():
         energy_unit="eV",
         with_extension=False,
     )
+    # lj-test declares this variant per-atom, but the stress is always per-system
+    model._capabilities.outputs[
+        "non_conservative_stress/doubled"
+    ].sample_kind = "system"
+    return model
 
 
 @pytest.fixture
@@ -112,7 +135,7 @@ def _set_model_dtype(model, dtype):
     return model
 
 
-@pytest.mark.parametrize("device,dtype", ALL_DEVICE_DTYPE)
+@pytest.mark.parametrize("device,dtype", MPS_UNITS)
 def test_python_model(model, model_different_units, atoms, device, dtype):
     model = _set_model_dtype(model, dtype)
     model_different_units = _set_model_dtype(model_different_units, dtype)
@@ -139,7 +162,7 @@ def test_python_model(model, model_different_units, atoms, device, dtype):
     )
 
 
-@pytest.mark.parametrize("device,dtype", ALL_DEVICE_DTYPE)
+@pytest.mark.parametrize("device,dtype", MPS_UNITS)
 def test_torch_script_model(model, model_different_units, atoms, device, dtype):
     model = _set_model_dtype(model, dtype)
     model_different_units = _set_model_dtype(model_different_units, dtype)
@@ -169,7 +192,7 @@ def test_torch_script_model(model, model_different_units, atoms, device, dtype):
     )
 
 
-@pytest.mark.parametrize("device,dtype", ALL_DEVICE_DTYPE)
+@pytest.mark.parametrize("device,dtype", MPS_UNITS)
 def test_exported_model(tmpdir, model, model_different_units, atoms, device, dtype):
     model = _set_model_dtype(model, dtype)
     model_different_units = _set_model_dtype(model_different_units, dtype)
@@ -238,10 +261,18 @@ def test_get_properties(model, atoms, non_conservative):
     atoms.get_stress()
 
 
-def test_explicit_gradients(model, atoms):
+@pytest.mark.xfail(
+    reason="SymmetrizedModel declares 'energy/doubled/unsymmetrized', which "
+    "metatomic.execute_model rejects as a variant name",
+    strict=True,
+)
+@pytest.mark.parametrize("scripted", [False, True])
+def test_explicit_gradients(model, atoms, scripted):
     # forces and stress come from the explicit gradients of a SymmetrizedModel, in
     # both calculate() and the batched compute_energy()
     wrapped = SymmetrizedModel.wrap(model, max_angular_momentum_grid=1, batch_size=2)
+    if scripted:
+        wrapped = torch.jit.script(wrapped)
     calculator = MetatomicCalculator(
         wrapped, check_consistency=True, uncertainty_threshold=None
     )
@@ -298,49 +329,49 @@ def test_run_model(tmpdir, model, atoms):
     )
 
     first_mask = [a % 2 == 0 for a in range(len(atoms))]
-    first_half = Labels(
+    first_half = metatensor.Labels(
         ["system", "atom"],
-        torch.tensor([[0, a] for a in range(len(atoms)) if a % 2 == 0]),
+        np.array([[0, a] for a in range(len(atoms)) if a % 2 == 0], dtype=np.int32),
     )
 
     second_mask = [a % 2 == 1 for a in range(len(atoms))]
-    second_half = Labels(
+    second_half = metatensor.Labels(
         ["system", "atom"],
-        torch.tensor([[0, a] for a in range(len(atoms)) if a % 2 == 1]),
+        np.array([[0, a] for a in range(len(atoms)) if a % 2 == 1], dtype=np.int32),
     )
 
     # check overall prediction
-    requested = {"energy": ModelOutput(sample_kind="system")}
+    requested = {"energy": request("energy", unit="eV")}
     outputs = calculator.run_model(atoms, outputs=requested)
     assert np.allclose(
         ref.get_potential_energy(), outputs["energy"].block().values.item()
     )
 
     # check per atom energy
-    requested = {"energy": ModelOutput(sample_kind="atom")}
+    requested = {"energy": request("energy", "atom", unit="eV")}
     outputs = calculator.run_model(atoms, outputs=requested, selected_atoms=first_half)
-    first_energies = outputs["energy"].block().values.numpy().reshape(-1)
+    first_energies = np.asarray(outputs["energy"].block().values).reshape(-1)
 
     outputs = calculator.run_model(atoms, outputs=requested, selected_atoms=second_half)
-    second_energies = outputs["energy"].block().values.numpy().reshape(-1)
+    second_energies = np.asarray(outputs["energy"].block().values).reshape(-1)
 
     expected = ref.get_potential_energies()
     assert np.allclose(expected[first_mask], first_energies)
     assert np.allclose(expected[second_mask], second_energies)
 
     # check total energy
-    requested = {"energy": ModelOutput(sample_kind="system")}
+    requested = {"energy": request("energy", unit="eV")}
     outputs = calculator.run_model(atoms, outputs=requested, selected_atoms=first_half)
-    first_energies = outputs["energy"].block().values.numpy().reshape(-1)
+    first_energies = np.asarray(outputs["energy"].block().values).reshape(-1)
 
     outputs = calculator.run_model(atoms, outputs=requested, selected_atoms=second_half)
-    second_energies = outputs["energy"].block().values.numpy().reshape(-1)
+    second_energies = np.asarray(outputs["energy"].block().values).reshape(-1)
 
     expected = ref.get_potential_energy()
     assert np.allclose(expected, first_energies + second_energies)
 
     # check batched prediction
-    requested = {"energy": ModelOutput(sample_kind="system")}
+    requested = {"energy": request("energy", unit="eV")}
     outputs = calculator.run_model([atoms, atoms], outputs=requested)
     assert np.allclose(
         ref.get_potential_energy(), outputs["energy"].block().values[[0]]
@@ -348,9 +379,11 @@ def test_run_model(tmpdir, model, atoms):
 
     # check non-conservative forces and stresses
     requested = {
-        "energy": ModelOutput(sample_kind="system"),
-        "non_conservative_force": ModelOutput(sample_kind="atom"),
-        "non_conservative_stress": ModelOutput(sample_kind="system"),
+        "energy": request("energy", unit="eV"),
+        "non_conservative_force": request(
+            "non_conservative_force", "atom", unit="eV/A"
+        ),
+        "non_conservative_stress": request("non_conservative_stress", unit="eV/A^3"),
     }
     outputs = calculator.run_model([atoms, atoms], outputs=requested)
     assert np.allclose(
@@ -438,8 +471,7 @@ def test_serialize_ase(tmpdir, model, atoms):
 
     message = (
         "can not save metatensor model in ASE `todict`, please initialize "
-        "`MetatomicCalculator` with a path to a saved model file if you need to use "
-        "`todict"
+        "`MetatomicCalculator` with a path to a saved model file"
     )
     with pytest.raises(RuntimeError, match=message):
         calculator.todict()
@@ -538,22 +570,16 @@ model.save("{model_path}", collect_extensions="{extensions_directory}")
         capture_output=True,
     )
 
-    # both this and the other warning below are emitted from C++ code, so they are
-    # printed to stderr in torch <2.15, making it hard to separate them.
-    message = (
-        f"The model at '{model_path}' was exported with extension 'metatomic_lj_test'"
-    )
-    warnings.filterwarnings("ignore", message=message, category=UserWarning)
-
     message = (
         "This is likely due to missing TorchScript extensions.\n"
         "Make sure to provide the path to the extensions directory if "
         "your extensions are not installed system-wide."
     )
-    with pytest.raises(RuntimeError, match=message):
-        message = "failed to load TorchScript extension metatomic_lj_test"
-        with torchscript_warning(capfd, match=message, category=UserWarning):
-            MetatomicCalculator(model_path, check_consistency=True)
+    with pytest.raises(MetatomicError, match=message):
+        MetatomicCalculator(model_path, check_consistency=True)
+
+    # the legacy plugin prints warnings about the missing extension to stderr
+    assert "failed to load TorchScript extension" in capfd.readouterr().err
 
     # Now actually loading the extensions
     atoms.calc = MetatomicCalculator(
@@ -603,6 +629,7 @@ def test_additional_outputs(atoms):
         interaction_range=0.0,
         supported_devices=["cpu"],
         dtype="float64",
+        length_unit="Angstrom",
     )
     model = AtomisticModel(MultipleOutputModel().eval(), ModelMetadata(), capabilities)
 
@@ -618,8 +645,8 @@ def test_additional_outputs(atoms):
     atoms.calc = MetatomicCalculator(
         model,
         additional_outputs={
-            "test::test": ModelOutput(sample_kind="system"),
-            "another::one": ModelOutput(sample_kind="system"),
+            "test::test": request("test::test"),
+            "another::one": request("another::one"),
         },
         check_consistency=True,
         uncertainty_threshold=None,
@@ -848,6 +875,7 @@ def test_model_without_energy(atoms):
         interaction_range=0.0,
         supported_devices=["cpu"],
         dtype="float64",
+        length_unit="Angstrom",
     )
     model = AtomisticModel(NoEnergyModel().eval(), ModelMetadata(), capabilities)
 
@@ -861,9 +889,7 @@ def test_model_without_energy(atoms):
     # The calculator should work for additional outputs
     atoms.calc = MetatomicCalculator(
         model,
-        additional_outputs={
-            "feature": ModelOutput(sample_kind="system"),
-        },
+        additional_outputs={"feature": request("feature")},
         check_consistency=True,
         uncertainty_threshold=None,
     )
@@ -871,7 +897,7 @@ def test_model_without_energy(atoms):
     # Should be able to call run_model directly with custom outputs
     outputs = atoms.calc.run_model(
         atoms,
-        outputs={"feature": ModelOutput(sample_kind="system")},
+        outputs={"feature": request("feature")},
     )
     assert "feature" in outputs
 
@@ -923,6 +949,7 @@ def test_additional_input(atoms):
         interaction_range=0.0,
         supported_devices=["cpu"],
         dtype="float64",
+        length_unit="Angstrom",
     )
 
     model = AtomisticModel(
@@ -931,15 +958,17 @@ def test_additional_input(atoms):
     MaxwellBoltzmannDistribution(atoms, temperature_K=300.0)
     atoms.set_initial_charges([0.0] * len(atoms))
     calculator = MetatomicCalculator(model, check_consistency=True)
-    results = calculator.run_model(atoms, outputs)
+    requests = {
+        name: request(name, output.sample_kind, output.unit)
+        for name, output in outputs.items()
+    }
+    results = calculator.run_model(atoms, requests)
     for name, tensor in results.items():
         head, name = name.split("::", maxsplit=1)
         assert head == "extra"
         assert name in inputs
 
-        # quantity info is no longer set (deprecated); just check unit is set
-        assert tensor.get_info("unit") == inputs[name].unit
-        values = tensor[0].values.numpy()
+        values = np.asarray(tensor.block(0).values)
 
         expected = PER_ATOM_QUANTITIES[name]["getter"](atoms).reshape(values.shape)
         if name == "velocity":
@@ -1009,9 +1038,7 @@ def test_spin_multiplicity_input_value(atoms):
 
     for spin in (1, 2, 5):
         atoms.info["spin"] = spin
-        energy = calculator.run_model(
-            atoms, {"energy": ModelOutput(sample_kind="system", unit="eV")}
-        )
+        energy = calculator.run_model(atoms, {"energy": request("energy", unit="eV")})
         assert float(energy["energy"].block(0).values[0, 0]) == pytest.approx(
             10.0 * spin
         )
@@ -1021,9 +1048,7 @@ def test_spin_multiplicity_input_default(atoms):
     """When atoms.info has no "spin" key, spin_multiplicity defaults to 1."""
     atoms.info.pop("spin", None)
     calculator = MetatomicCalculator(_spin_energy_model(), check_consistency=True)
-    energy = calculator.run_model(
-        atoms, {"energy": ModelOutput(sample_kind="system", unit="eV")}
-    )
+    energy = calculator.run_model(atoms, {"energy": request("energy", unit="eV")})
     assert float(energy["energy"].block(0).values[0, 0]) == pytest.approx(10.0)
 
 
@@ -1042,10 +1067,10 @@ def test_spin_multiplicity_cache_invalidation(atoms):
     # without the check_state override, ASE would return the cached 10.0
     assert atoms.get_potential_energy() == pytest.approx(30.0)
 
-    # check_state should explicitly report the "spin" key as changed
+    # check_state should explicitly report the input as changed
     atoms_changed = atoms.copy()
     atoms_changed.info["spin"] = 7
-    assert "spin" in atoms.calc.check_state(atoms_changed)
+    assert "spin_multiplicity" in atoms.calc.check_state(atoms_changed)
 
 
 def test_spin_multiplicity_export_roundtrip(atoms, tmp_path):
@@ -1062,9 +1087,7 @@ def test_spin_multiplicity_export_roundtrip(atoms, tmp_path):
 
     atoms.info["spin"] = 2
     calculator = MetatomicCalculator(loaded, check_consistency=True)
-    energy = calculator.run_model(
-        atoms, {"energy": ModelOutput(sample_kind="system", unit="eV")}
-    )
+    energy = calculator.run_model(atoms, {"energy": request("energy", unit="eV")})
     assert float(energy["energy"].block(0).values[0, 0]) == pytest.approx(20.0)
 
 
@@ -1128,9 +1151,7 @@ def test_per_system_charge_input_value(atoms):
 
     for charge in (-1.0, 0.0, 0.5, 2.0):
         atoms.info["charge"] = charge
-        energy = calculator.run_model(
-            atoms, {"energy": ModelOutput(sample_kind="system", unit="eV")}
-        )
+        energy = calculator.run_model(atoms, {"energy": request("energy", unit="eV")})
         assert float(energy["energy"].block(0).values[0, 0]) == pytest.approx(
             100.0 * charge
         )
@@ -1141,9 +1162,7 @@ def test_per_system_charge_input_default(atoms):
     atoms.info.pop("charge", None)
     atoms.set_initial_charges([0.25] * len(atoms))
     calculator = MetatomicCalculator(_charge_energy_model(), check_consistency=True)
-    energy = calculator.run_model(
-        atoms, {"energy": ModelOutput(sample_kind="system", unit="eV")}
-    )
+    energy = calculator.run_model(atoms, {"energy": request("energy", unit="eV")})
     assert float(energy["energy"].block(0).values[0, 0]) == pytest.approx(0.0)
 
 

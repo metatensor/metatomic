@@ -5,8 +5,9 @@ from ase import Atoms
 from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
 
 import metatomic_lj_test
+from metatomic import Quantity
 from metatomic_ase import MetatomicCalculator
-from metatomic_torch import HeatFlux, ModelOutput
+from metatomic_torch import HeatFlux
 
 
 @pytest.fixture
@@ -45,17 +46,17 @@ def test_wrap(model, atoms):
         wrapped_model,
         device="cpu",
         additional_outputs={
-            "heat_flux": ModelOutput(
-                unit="eV*A/fs",
-                explicit_gradients=[],
-                sample_kind="system",
+            "heat_flux": Quantity(
+                name="heat_flux", unit="eV*A/fs", sample_kind="system"
             )
         },
         check_consistency=True,
     )
     atoms.calc = calc
     atoms.get_potential_energy()
-    heat_flux = atoms.calc.additional_outputs["heat_flux"].block().values
+    heat_flux = torch.as_tensor(
+        atoms.calc.additional_outputs["heat_flux"].block().values
+    )
 
     expected = torch.tensor(
         [[8.8238e-05], [-2.5559e-04], [-2.0570e-04]], dtype=heat_flux.dtype
