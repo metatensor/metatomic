@@ -7,6 +7,7 @@ from typing import Optional
 
 import numpy as np
 from ctypes_dlpack import (
+    DLPACK_FLAG_BITMASK_READ_ONLY,
     DLDataType,
     DLDevice,
     DLManagedTensorVersioned,
@@ -362,15 +363,23 @@ def _array_from_dlpack(tensor, backend):
             "Arrays backend not initialized, please set System.arrays_backend"
         )
 
+    if backend == "torch":
+        import torch
+
+        if torch.__version__ < (2, 9):
+            # torch < 2.9 only supports the unversioned DLPack protocol, which can not
+            # represent read-only data. More recent versions ignore the read-only flag,
+            # so we remove it here to get the same behavior. This only changes the
+            # flags of this export, and not the data in the system itself.
+            tensor[0].flags &= ~DLPACK_FLAG_BITMASK_READ_ONLY
+
+        return torch.from_dlpack(DLPackArray(tensor))
+
     wrapped = DLPackArray(tensor)
     if backend == "dlpack":
         return wrapped
     if backend == "numpy":
         return np.from_dlpack(wrapped)
-    if backend == "torch":
-        import torch
-
-        return torch.from_dlpack(wrapped)
     if backend == "jax":
         import jax.numpy as jnp
 
