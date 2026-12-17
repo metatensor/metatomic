@@ -7,10 +7,11 @@ with :py:meth:`TorchScriptModel.save`, while still running them in Python with
 import abc
 import datetime
 import functools
+import inspect
 import json
 import os
 import platform
-from typing import Optional
+from typing import Optional, Union, get_args, get_origin, get_type_hints
 
 import metatensor as mts
 import torch
@@ -99,6 +100,8 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
 
     def __init__(self):
         super().__init__()
+        _check_annotations(type(self))
+
         # name of this model in the requestors of pair lists and inputs. This is
         # stored as an attribute, since TorchScript can not access the class name.
         self._class_name = type(self).__name__
@@ -500,6 +503,97 @@ class TorchScriptModel(BaseModel, torch.nn.Module):
 
 
 ### ================================================================================ ###
+
+
+def _check_annotations(cls: type[TorchScriptModel]):
+    """
+    Check that the methods implemented by ``cls`` have the same arguments and type
+    annotations as the corresponding methods of :py:class:`TorchScriptModel`.
+    """
+    for name in (
+        "capabilities",
+        "metadata",
+        "requested_pair_lists",
+        "requested_inputs",
+        "set_options",
+        "forward",
+    ):
+        reference = getattr(TorchScriptModel, name)
+        # some methods are renamed by `TorchScriptModel.__init_subclass__`
+        method = getattr(cls, f"_raw_{name}", getattr(cls, name))
+        context = f"{cls.__name__}.{name}()"
+
+        try:
+            # ignore `self`
+            arguments = list(inspect.signature(method).parameters)[1:]
+            # this also resolves postponed and forward-reference annotations
+            annotations = get_type_hints(method)
+        except Exception as e:
+            raise TypeError(
+                f"could not resolve the type annotations of {context}: {e}. Optional "
+                "arguments must use `Optional[Labels]` and not `Labels | None`"
+            ) from e
+
+        expected_arguments = list(inspect.signature(reference).parameters)[1:]
+        if arguments != expected_arguments:
+            raise TypeError(
+                f"{context} takes unexpected arguments: expected "
+                f"({', '.join(expected_arguments)}), got ({', '.join(arguments)})"
+            )
+
+        for argument, expected in get_type_hints(reference).items():
+            if argument == "return":
+                message = f"the return type of {context}"
+            else:
+                message = f"the `{argument}` argument of {context}"
+            message += f" must be annotated with `{_format_annotation(expected)}`"
+
+            if argument not in annotations:
+                raise TypeError(f"{message}, but it has no annotation")
+
+            actual = annotations[argument]
+            if get_origin(expected) is None:
+                # get_origin returns None for non-generic types, and we can can compare
+                # these directly
+                matches = actual is expected
+            else:
+                # compare origin and arguments, since `List[int] != list[int]`
+                same_origin = get_origin(actual) is get_origin(expected)
+                matches = same_origin and get_args(actual) == get_args(expected)
+
+            if not matches:
+                raise TypeError(f"{message}, not `{_format_annotation(actual)}`")
+
+
+def _format_annotation(annotation) -> str:
+    """
+    Format a type annotation for error messages. This is needed because TorchScript
+    classes do not have a ``__name__`` or a readable ``repr``.
+    """
+    for name, cls in (
+        ("Labels", Labels),
+        ("ModelCapabilities", ModelCapabilities),
+        ("ModelMetadata", ModelMetadata),
+        ("None", type(None)),
+        ("PairListOptions", PairListOptions),
+        ("Quantity", Quantity),
+        ("System", System),
+        ("TensorMap", TensorMap),
+    ):
+        if annotation is cls:
+            return name
+
+    origin = get_origin(annotation)
+    if origin is None:
+        return getattr(annotation, "__name__", str(annotation))
+
+    args = [_format_annotation(arg) for arg in get_args(annotation)]
+    if origin is Union:
+        if len(args) == 2 and args[1] == "None":
+            return f"Optional[{args[0]}]"
+        return f"Union[{', '.join(args)}]"
+
+    return f"{_format_annotation(origin)}[{', '.join(args)}]"
 
 
 # This is a TorchScript-compatible implementation of `_merge_pair_lists` in

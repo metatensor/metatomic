@@ -1,7 +1,8 @@
 import os
+import re
 import subprocess
 import sys
-from typing import Optional
+from typing import Dict, List, Optional
 
 import metatensor as mts
 import numpy as np
@@ -674,3 +675,131 @@ def test_plugin_device(tmp_path, system, device):
         model, [device_system], [energy_request], check_consistency=True
     )
     check_outputs(energy, system, device)
+
+
+class TypingAnnotationsModel(PairModel):
+    def requested_inputs(
+        self, requested_outputs: List[mta.Quantity]
+    ) -> List[mta.Quantity]:
+        return []
+
+    def set_options(self, options: Dict[str, str]) -> None:
+        pass
+
+    def forward(
+        self,
+        systems: List[mta.System],
+        selected_atoms: Optional[Labels],
+        outputs: List[mta.Quantity],
+    ) -> List[TensorMap]:
+        return []
+
+
+class StringAnnotationsModel(PairModel):
+    def metadata(self) -> "mta.ModelMetadata":
+        return mta.ModelMetadata()
+
+    def forward(
+        self,
+        systems: "list[mta.System]",
+        selected_atoms: "Optional[Labels]",
+        outputs: "list[mta.Quantity]",
+    ) -> "list[TensorMap]":
+        return []
+
+
+@pytest.mark.parametrize(
+    "model_class", [TypingAnnotationsModel, StringAnnotationsModel]
+)
+def test_annotations(model_class):
+    torch.jit.script(model_class())
+
+
+def test_annotations_errors():
+    class BadModel(PairModel):
+        def forward(
+            self,
+            systems: list[mta.System],
+            outputs: list[mta.Quantity],
+            selected_atoms: Optional[Labels],
+        ) -> list[TensorMap]:
+            return []
+
+    message = (
+        "BadModel.forward\\(\\) takes unexpected arguments: expected \\(systems, "
+        "selected_atoms, outputs\\), got \\(systems, outputs, selected_atoms\\)"
+    )
+    with pytest.raises(TypeError, match=message):
+        BadModel()
+
+    # ================================================================================ #
+    class BadModel(PairModel):
+        def forward(
+            self,
+            systems: list[mta.System],
+            selected_atoms: Labels,
+            outputs: list[mta.Quantity],
+        ) -> list[TensorMap]:
+            return []
+
+    message = (
+        "the `selected_atoms` argument of BadModel.forward() must be annotated with "
+        "`Optional[Labels]`, not `Labels`"
+    )
+    with pytest.raises(TypeError, match=re.escape(message)):
+        BadModel()
+
+    # ================================================================================ #
+    class BadModel(PairModel):
+        def forward(
+            self,
+            systems: list[mta.System],
+            selected_atoms: Optional[Labels],
+            outputs: list[mta.Quantity],
+        ) -> dict[str, TensorMap]:
+            return {}
+
+    message = (
+        "the return type of BadModel.forward() must be annotated with "
+        "`list[TensorMap]`, not `dict[str, TensorMap]`"
+    )
+    with pytest.raises(TypeError, match=re.escape(message)):
+        BadModel()
+
+    # ================================================================================ #
+    class BadModel(PairModel):
+        def requested_inputs(self, requested_outputs) -> list[mta.Quantity]:
+            return []
+
+    message = (
+        "the `requested_outputs` argument of BadModel.requested_inputs() must be "
+        "annotated with `list[Quantity]`, but it has no annotation"
+    )
+    with pytest.raises(TypeError, match=re.escape(message)):
+        BadModel()
+
+    # ================================================================================ #
+    class BadModel(PairModel):
+        def set_options(self, options: dict[str, int]) -> None:
+            pass
+
+    message = (
+        "the `options` argument of BadModel.set_options() must be annotated with "
+        "`dict[str, str]`, not `dict[str, int]`"
+    )
+    with pytest.raises(TypeError, match=re.escape(message)):
+        BadModel()
+
+    # ================================================================================ #
+    class BadModel(PairModel):
+        def forward(
+            self,
+            systems: list[mta.System],
+            selected_atoms: "Labels | None",
+            outputs: list[mta.Quantity],
+        ) -> list[TensorMap]:
+            return []
+
+    message = "could not resolve the type annotations of BadModel.forward\\(\\): "
+    with pytest.raises(TypeError, match=message):
+        BadModel()
