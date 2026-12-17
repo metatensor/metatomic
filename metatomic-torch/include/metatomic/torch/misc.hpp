@@ -55,7 +55,7 @@ METATOMIC_TORCH_EXPORT System load_buffer(torch::Tensor buffer);
 /// information when loading fails.
 METATOMIC_TORCH_EXPORT void load_model_extensions(
     std::string path,
-    c10::optional<std::string> extensions_directory
+    std::optional<std::string> extensions_directory
 );
 
 } // namespace metatomic_torch

@@ -52,7 +52,7 @@ static void read_vector_int_json(
 }
 
 
-static void check_selected_atoms(const torch::optional<metatensor_torch::Labels>& selected_atoms) {
+static void check_selected_atoms(const std::optional<metatensor_torch::Labels>& selected_atoms) {
     if (selected_atoms) {
         if (selected_atoms.value()->names() != std::vector<std::string>{"system", "atom"}) {
             std::ostringstream oss;
@@ -77,7 +77,7 @@ void ModelEvaluationOptionsHolder::set_length_unit(std::string unit) {
 ModelEvaluationOptionsHolder::ModelEvaluationOptionsHolder(
     std::string length_unit_,
     torch::Dict<std::string, ModelOutput> outputs_,
-    torch::optional<metatensor_torch::Labels> selected_atoms
+    std::optional<metatensor_torch::Labels> selected_atoms
 ):
     outputs(outputs_),
     selected_atoms_(std::move(selected_atoms))
@@ -87,7 +87,7 @@ ModelEvaluationOptionsHolder::ModelEvaluationOptionsHolder(
 }
 
 
-void ModelEvaluationOptionsHolder::set_selected_atoms(torch::optional<metatensor_torch::Labels> selected_atoms) {
+void ModelEvaluationOptionsHolder::set_selected_atoms(std::optional<metatensor_torch::Labels> selected_atoms) {
     check_selected_atoms(selected_atoms);
     selected_atoms_ = std::move(selected_atoms);
 }
@@ -320,7 +320,7 @@ void metatomic_torch::check_atomistic_model(std::string path) {
 
 metatensor_torch::Module metatomic_torch::load_atomistic_model(
     std::string path,
-    c10::optional<std::string> extensions_directory
+    std::optional<std::string> extensions_directory
 ) {
     load_model_extensions(path, extensions_directory);
     check_atomistic_model(path);
@@ -437,7 +437,7 @@ static inline bool is_known_device(const std::string &n) {
 
 c10::DeviceType metatomic_torch::pick_device(
     std::vector<std::string> model_devices,
-    torch::optional<std::string> desired_device
+    std::optional<std::string> desired_device
 ) {
     // build list of available (normalized) device names in order
     std::vector<std::string> available;

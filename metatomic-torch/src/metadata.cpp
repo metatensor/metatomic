@@ -51,8 +51,8 @@ QuantityHolder::QuantityHolder(
     std::string name,
     std::string unit,
     const std::string& sample_kind,
-    const torch::optional<std::vector<std::string>>& gradients,
-    torch::optional<std::string> description
+    const std::optional<std::vector<std::string>>& gradients,
+    std::optional<std::string> description
 ): QuantityHolder(metatomic::Quantity::builder()
     .name(std::move(name))
     .unit(std::move(unit))
@@ -94,14 +94,14 @@ void QuantityHolder::set_gradients(const std::vector<std::string>& gradients) {
     quantity_.set_gradients(gradients_from_strings(gradients));
 }
 
-torch::optional<std::string> QuantityHolder::description() const {
+std::optional<std::string> QuantityHolder::description() const {
     if (quantity_.description().empty()) {
         return torch::nullopt;
     }
     return quantity_.description();
 }
 
-void QuantityHolder::set_description(torch::optional<std::string> description) {
+void QuantityHolder::set_description(std::optional<std::string> description) {
     quantity_.set_description(std::move(description).value_or(""));
 }
 
@@ -201,7 +201,7 @@ ModelCapabilitiesHolder::ModelCapabilitiesHolder(
     std::string length_unit,
     const std::vector<std::string>& supported_devices,
     const std::string& dtype,
-    const torch::optional<std::vector<Quantity>>& outputs
+    const std::optional<std::vector<Quantity>>& outputs
 ): ModelCapabilitiesHolder(metatomic::ModelCapabilities::builder()
     .atomic_types(atomic_types_from_torch(atomic_types))
     .interaction_range(interaction_range)

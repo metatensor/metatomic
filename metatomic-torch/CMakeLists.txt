@@ -109,11 +109,7 @@ else()
     find_package(metatomic ${REQUIRED_METATOMIC_VERSION} CONFIG REQUIRED)
 endif()
 
-# FindCUDNN.cmake distributed with PyTorch is a bit broken, so we have a
-# fixed version in `cmake/FindCUDNN.cmake`
-set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake;${CMAKE_MODULE_PATH}")
-
-find_package(Torch 2.3 REQUIRED)
+find_package(Torch 2.7 REQUIRED)
 
 set(METATOMIC_TORCH_HEADERS
     "include/metatomic/torch/legacy/capabilities.hpp"
