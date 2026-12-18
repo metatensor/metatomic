@@ -50,9 +50,8 @@ else:
     )
 """
 Path to the metatomic plugin loading models exported with
-:py:class:`metatomic.torch.AtomisticModel`. Load it with
-:py:func:`metatomic.load_plugin`, then load the exported model with
-:py:func:`metatomic.load_model`.
+:py:class:`metatomic.torch.AtomisticModel`. :py:func:`metatomic.load_model` loads
+this plugin automatically for these models (see :ref:`plugin-autoload`).
 """
 
 if sys.platform == "win32":
@@ -65,9 +64,8 @@ else:
     )
 """
 Path to the metatomic plugin loading models exported with
-:py:meth:`metatomic.torch.TorchScriptModel.save`. Load it with
-:py:func:`metatomic.load_plugin`, then load the exported model with
-:py:func:`metatomic.load_model`.
+:py:meth:`metatomic.torch.TorchScriptModel.save`. :py:func:`metatomic.load_model`
+loads this plugin automatically for these models (see :ref:`plugin-autoload`).
 """
 
 
