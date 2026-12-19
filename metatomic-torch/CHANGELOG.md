@@ -6,6 +6,11 @@ a changelog](https://keepachangelog.com/en/1.1.0/) format. This project follows
 
 ## [Unreleased](https://github.com/metatensor/metatomic/)
 
+### Fixed
+
+- `systems_to_torch` gives the right periodic boundary conditions for PySCF
+  cells with `dimension` lower than 3
+
 <!-- Possible sections:
 ### Added
 

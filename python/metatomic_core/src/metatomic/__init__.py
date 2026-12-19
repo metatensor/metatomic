@@ -36,4 +36,11 @@ def __getattr__(name):
         TorchModel.__module__ = __name__
         return TorchModel
 
+    # systems_from imports ase, chemfiles and pyscf, which are slow to load
+    if name in ["systems_from", "IntoSystem"]:
+        from . import _systems_from
+
+        _systems_from.IntoSystem.__module__ = __name__
+        return getattr(_systems_from, name)
+
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
