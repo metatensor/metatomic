@@ -423,6 +423,9 @@ endif()
 # Shifted Lennard-Jones plugin used by engine tests (LAMMPS, i-PI, ASE, …).
 add_subdirectory(lj-plugin)
 
+# DFT-D3(BJ) dispersion, added to the energy of another model.
+add_subdirectory(dftd3-plugin)
+
 #------------------------------------------------------------------------------#
 # Installation configuration
 #------------------------------------------------------------------------------#

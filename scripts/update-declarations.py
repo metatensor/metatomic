@@ -303,6 +303,12 @@ elif arch == "64bit":
 """
         )
 
+        # constants from `#define` with an integer value
+        f.write("\n")
+        for name, value in data.defines.items():
+            if value.isdigit():
+                f.write(f"{name} = {value}\n")
+
         # Enums
         for enum in data.enums:
             f.write(f"\n\nclass {enum.name}(_Enum):\n")

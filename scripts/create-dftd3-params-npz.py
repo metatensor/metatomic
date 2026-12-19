@@ -134,7 +134,7 @@ def _extract_from_simple_dftd3_sources(files: dict[str, str]) -> dict[str, np.nd
             flat[start:stop] = values
 
         triangular = flat.reshape((max_ref, max_ref, n_pairs), order="F")
-        c6 = np.zeros((max_elem + 1, max_elem + 1, max_ref, max_ref), dtype=np.float32)
+        c6 = np.zeros((max_elem + 1, max_elem + 1, max_ref, max_ref), dtype=np.float64)
 
         for z_i in range(1, max_elem + 1):
             for z_j in range(1, max_elem + 1):
@@ -158,8 +158,8 @@ def _extract_from_simple_dftd3_sources(files: dict[str, str]) -> dict[str, np.nd
             f"reference_cn contains {reference_cn_values.shape[0]} values, "
             f"expected {expected_cn_values}"
         )
-    cn_ref = np.full((max_elem + 1, max_ref), -1.0, dtype=np.float32)
-    cn_ref[1:] = reference_cn_values.reshape((max_elem, max_ref)).astype(np.float32)
+    cn_ref = np.full((max_elem + 1, max_ref), -1.0, dtype=np.float64)
+    cn_ref[1:] = reference_cn_values.reshape((max_elem, max_ref))
 
     r4_over_r2 = fortran_numbers(find_bracket_array(files["r4r2.f90"], "r4_over_r2"))
     if r4_over_r2.shape[0] < max_elem:
@@ -168,10 +168,8 @@ def _extract_from_simple_dftd3_sources(files: dict[str, str]) -> dict[str, np.nd
             f"but reference.f90 covers {max_elem}"
         )
     atomic_numbers = np.arange(1, max_elem + 1, dtype=np.float64)
-    r4r2 = np.zeros(max_elem + 1, dtype=np.float32)
-    r4r2[1:] = np.sqrt(0.5 * r4_over_r2[:max_elem] * np.sqrt(atomic_numbers)).astype(
-        np.float32
-    )
+    r4r2 = np.zeros(max_elem + 1, dtype=np.float64)
+    r4r2[1:] = np.sqrt(0.5 * r4_over_r2[:max_elem] * np.sqrt(atomic_numbers))
 
     covalent_radii = fortran_numbers(
         find_bracket_array(files["covrad.f90"], "covalent_rad_2009")
@@ -183,10 +181,8 @@ def _extract_from_simple_dftd3_sources(files: dict[str, str]) -> dict[str, np.nd
         )
     # Pre-multiply by 4/3 and convert from Angstrom to Bohr
     # See https://github.com/tad-mctc/tad-mctc/blob/0d3bb31018520fb8a85bc79c000d4aae01f51235/src/tad_mctc/data/radii.py#L133
-    rcov = np.zeros(max_elem + 1, dtype=np.float32)
-    rcov[1:] = (
-        4.0 / 3.0 * covalent_radii[:max_elem] * ANGSTROM_TO_BOHR
-    ).astype(np.float32)
+    rcov = np.zeros(max_elem + 1, dtype=np.float64)
+    rcov[1:] = 4.0 / 3.0 * covalent_radii[:max_elem] * ANGSTROM_TO_BOHR
 
     return {
         "rcov": rcov,
