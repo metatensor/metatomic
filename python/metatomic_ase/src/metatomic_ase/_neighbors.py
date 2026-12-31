@@ -31,6 +31,10 @@ try:
 except ImportError:
     HAS_NVALCHEMIOPS = False
 
+# PyTorch also uses the "cuda" device type for AMD GPUs (ROCm builds). nvalchemiops and
+# the GPU neighbor list in vesin only support NVIDIA GPUs.
+_HAS_NVIDIA_CUDA = torch.version.cuda is not None
+
 
 class AllNeighborsCalculator:
     def __init__(
@@ -69,10 +73,14 @@ class AllNeighborsCalculator:
         assert isinstance(systems[0], torch.ScriptObject)
 
         # nvalchemiops cannot handle mixed pbc with a zero cell vector
-        can_use_nvalchemi = HAS_NVALCHEMIOPS and all(
-            system.device.type == "cuda"
-            and (bool(system.pbc.all()) or not bool(system.pbc.any()))
-            for system in systems
+        can_use_nvalchemi = (
+            HAS_NVALCHEMIOPS
+            and _HAS_NVIDIA_CUDA
+            and all(
+                system.device.type == "cuda"
+                and (bool(system.pbc.all()) or not bool(system.pbc.any()))
+                for system in systems
+            )
         )
 
         if can_use_nvalchemi:
@@ -100,11 +108,13 @@ def _compute_requested_neighbors_vesin(
     systems: List[System],
     calculators: List[vesin.metatomic.NeighborList],
 ) -> List[System]:
+    vesin_devices = ["cpu", "cuda"] if _HAS_NVIDIA_CUDA else ["cpu"]
+
     system_devices = []
     moved_systems = []
     for system in systems:
         system_devices.append(system.device)
-        if system.device.type not in ["cpu", "cuda"]:
+        if system.device.type not in vesin_devices:
             moved_systems.append(system.to(device="cpu"))
         else:
             moved_systems.append(system)
