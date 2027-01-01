@@ -90,7 +90,7 @@ jobs:
           # not `rustdoc-1.89`, so we force it to use the correct one
           echo "RUSTDOC=rustdoc-1.89" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -106,7 +106,7 @@ jobs:
           target: ${{ matrix.rust-target }}
 
       - name: setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         if: matrix.container == null
         with:
           # Python 3.14.5 fails with "No module named pip.__main__; 'pip' is a
@@ -122,7 +122,7 @@ jobs:
 
       - name: Setup sccache
         if: ${{ !env.ACT }}
-        uses: mozilla-actions/sccache-action@v0.0.10
+        uses: mozilla-actions/sccache-action@v0.0.11
         with:
           version: "v0.15.0"
 
@@ -149,10 +149,10 @@ jobs:
     runs-on: ubuntu-24.04
     name: check C API declarations
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -175,7 +175,7 @@ jobs:
     name: check leftover debug print
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install ripgrep
         run: |
